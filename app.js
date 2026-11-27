@@ -80,6 +80,98 @@
       .trim();
   }
 
+  function levenshteinDistance(a, b) {
+    if (a === b) return 0;
+    if (!a.length) return b.length;
+    if (!b.length) return a.length;
+    const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      let prevDiag = prev[0];
+      prev[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const temp = prev[j];
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, prevDiag + cost);
+        prevDiag = temp;
+      }
+    }
+    return prev[b.length];
+  }
+
+  function wordSimilarity(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    const maxLen = Math.max(a.length, b.length);
+    return maxLen === 0 ? 1 : 1 - levenshteinDistance(a, b) / maxLen;
+  }
+
+  function extractSurnameGroupsNorm(nameStr) {
+    const words = normalizeForCompare(nameStr).split(' ').filter(Boolean);
+    if (words.length === 0) return ['', ''];
+
+    function takeGroup(startIdx) {
+      const grp = [];
+      let i = startIdx;
+      while (i < words.length && SURNAME_CONNECTORS.has(words[i])) {
+        grp.push(words[i]);
+        i++;
+      }
+      if (i < words.length) {
+        grp.push(words[i]);
+        i++;
+      }
+      return { text: grp.join(' '), nextIdx: i };
+    }
+
+    const g1 = takeGroup(0);
+    const g2 = takeGroup(g1.nextIdx);
+    return [g1.text, g2.text];
+  }
+
+  /**
+   * Verifica que el nombre devuelto por una consulta de DNI realmente corresponda
+   * a los apellidos del médico que aparecen en el TXT (evita falsos positivos cuando
+   * el DNI en el TXT tiene un dígito mal leído por OCR y pertenece a otra persona).
+   */
+  function areSurnamesCompatible(rawTxtName, candidateFullName) {
+    const [rawS1, rawS2] = extractSurnameGroupsNorm(rawTxtName);
+    const [candS1, candS2] = extractSurnameGroupsNorm(candidateFullName);
+
+    if (!rawS1 || !candS1) return false;
+
+    // 1° apellido: coincidencia exacta, de prefijo (>=4 letras) o similitud >= 0.70 (tolera 1-2 letras de OCR)
+    const minLen1 = Math.min(rawS1.length, candS1.length);
+    const s1Ok =
+      rawS1 === candS1 ||
+      (minLen1 >= 4 && (candS1.startsWith(rawS1) || rawS1.startsWith(candS1))) ||
+      wordSimilarity(rawS1, candS1) >= 0.70;
+
+    if (!s1Ok) return false;
+
+    // 2° apellido (si aparece en el TXT con al menos 2 letras):
+    if (rawS2 && rawS2.length >= 2 && candS2) {
+      if (rawS2.length <= 4) {
+        // Puede venir truncado al borde de la columna de 18 caracteres (ej. "SULLCAHUAMAN MUR" -> "MUNOZ")
+        const prefixCand = candS2.slice(0, rawS2.length);
+        const s2ShortOk =
+          candS2.startsWith(rawS2) ||
+          (rawS2.length >= 2 && candS2.slice(0, 2) === rawS2.slice(0, 2)) ||
+          wordSimilarity(rawS2, prefixCand) >= 0.65;
+        if (!s2ShortOk) return false;
+      } else {
+        const prefixCand = candS2.slice(0, rawS2.length);
+        const s2LongOk =
+          candS2 === rawS2 ||
+          candS2.startsWith(rawS2) ||
+          wordSimilarity(rawS2, candS2) >= 0.65 ||
+          wordSimilarity(rawS2, prefixCand) >= 0.75;
+        if (!s2LongOk) return false;
+      }
+    }
+
+    return true;
+  }
+
   function cleanServiceName(rawServiceActivity) {
     // 1. Quitar sufijos de actividad de EsSalud (incluso si están pegados sin espacio ej: OTORRINOLARINGATEN.MED.AMBUL.)
     let cleaned = String(rawServiceActivity || '')
@@ -260,9 +352,13 @@
     const rawNorm = normalizeForCompare(medicoRaw);
     const cleanDni = String(dniMedico || '').trim();
 
-    // 1. Por DNI del médico
+    // 1. Por DNI del médico (verificando siempre que los apellidos sean compatibles para evitar errores de OCR en DNI)
     if (cleanDni) {
-      const byDni = doctorsList.find(d => d.dniMedico && String(d.dniMedico).trim() === cleanDni);
+      const byDni = doctorsList.find(d =>
+        d.dniMedico &&
+        String(d.dniMedico).trim() === cleanDni &&
+        (!rawNorm || d.manualOverride || areSurnamesCompatible(rawNorm, d.nombreCompleto))
+      );
       if (byDni) return byDni;
     }
 
@@ -382,6 +478,7 @@
   // Exportar utilidades para pruebas automatizadas en Node.js
   global.EsSaludParser = {
     formatDoctorShortName,
+    areSurnamesCompatible,
     cleanServiceName,
     classifyPlace,
     parseLine,
@@ -404,6 +501,7 @@
     fileName: '',
     doctors: loadDoctorsFromStorage(),
     apiConfig: loadApiConfigFromStorage(),
+    ocrMismatchedDnis: new Set(),
     serverConnected: false,
     serverMode: 'none',
     hasServerToken: false,
@@ -416,16 +514,36 @@
     editingDoctorId: null
   };
 
+  function sanitizeSavedDoctors(list) {
+    if (!Array.isArray(list)) return { cleaned: [], removedCount: 0 };
+    const cleaned = [];
+    let removedCount = 0;
+    for (const d of list) {
+      if (!d || !d.nombreCompleto) continue;
+      const shortName = formatDoctorShortName(d.nombreCompleto);
+      // Purgar automáticamente registros erróneos previos donde el DNI devolvió a otra persona distinta al TXT
+      if (d.patronTxt && !d.manualOverride && !areSurnamesCompatible(d.patronTxt, shortName)) {
+        removedCount++;
+        continue;
+      }
+      cleaned.push({
+        ...d,
+        nombreCompleto: shortName
+      });
+    }
+    return { cleaned, removedCount };
+  }
+
   function loadDoctorsFromStorage() {
     try {
       const raw = localStorage.getItem(STORAGE_DOCTORS_KEY);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.map(d => ({
-        ...d,
-        nombreCompleto: formatDoctorShortName(d.nombreCompleto)
-      }));
+      const { cleaned, removedCount } = sanitizeSavedDoctors(parsed);
+      if (removedCount > 0) {
+        localStorage.setItem(STORAGE_DOCTORS_KEY, JSON.stringify(cleaned));
+      }
+      return cleaned;
     } catch (_) {
       return [];
     }
@@ -494,20 +612,14 @@
 
         // Fusionar médicos de medicos.json (cuando corre en modo servidor local)
         if (Array.isArray(data.doctors)) {
-          const merged = data.doctors.map(d => ({
-            ...d,
-            nombreCompleto: formatDoctorShortName(d.nombreCompleto)
-          }));
+          const { cleaned: serverDocs } = sanitizeSavedDoctors(data.doctors);
+          const merged = [...serverDocs];
           for (const localDoc of state.doctors) {
-            const cleanLocal = {
-              ...localDoc,
-              nombreCompleto: formatDoctorShortName(localDoc.nombreCompleto)
-            };
             const exists = merged.some(d =>
-              (cleanLocal.dniMedico && d.dniMedico === cleanLocal.dniMedico) ||
-              normalizeForCompare(d.nombreCompleto) === normalizeForCompare(cleanLocal.nombreCompleto)
+              (localDoc.dniMedico && d.dniMedico === localDoc.dniMedico) ||
+              normalizeForCompare(d.nombreCompleto) === normalizeForCompare(localDoc.nombreCompleto)
             );
-            if (!exists) merged.push(cleanLocal);
+            if (!exists) merged.push(localDoc);
           }
           state.doctors = merged;
           saveDoctorsToStorage();
@@ -666,10 +778,13 @@
       return;
     }
 
-    const unmatched = getUnmatchedDoctorsInTxt().filter(u => /^\d{8}$/.test(String(u.dniMedico || '').trim()));
+    const unmatched = getUnmatchedDoctorsInTxt().filter(u => {
+      const d = String(u.dniMedico || '').trim();
+      return /^\d{8}$/.test(d) && !state.ocrMismatchedDnis.has(`${d}|${u.medicoRaw}`);
+    });
     if (unmatched.length === 0) {
       if (!options.silentIfNone) {
-        showToast('Todos los médicos con DNI válido en este TXT ya están completados.');
+        showToast('No quedan DNIs nuevos válidos por consultar automáticamente.');
       }
       return;
     }
@@ -685,6 +800,7 @@
     progressBar.style.width = '0%';
 
     let resolvedCount = 0;
+    let mismatchCount = 0;
     let firstError = null;
 
     for (let i = 0; i < unmatched.length; i++) {
@@ -696,16 +812,21 @@
 
       const res = await lookupSingleDni(item.dniMedico);
       if (res && res.ok && res.nombreCompleto) {
-        upsertDoctor({
-          id: null,
-          nombreCompleto: res.nombreCompleto,
-          patronTxt: item.medicoRaw,
-          dniMedico: item.dniMedico
-        });
-        resolvedCount++;
+        // Verificar que los apellidos coincidan con el TXT (protege contra errores de OCR en los dígitos del DNI)
+        if (areSurnamesCompatible(item.medicoRaw, res.nombreCompleto)) {
+          upsertDoctor({
+            id: null,
+            nombreCompleto: res.nombreCompleto,
+            patronTxt: item.medicoRaw,
+            dniMedico: item.dniMedico
+          });
+          resolvedCount++;
+        } else {
+          mismatchCount++;
+          state.ocrMismatchedDnis.add(`${item.dniMedico}|${item.medicoRaw}`);
+        }
       } else {
         firstError = (res && res.error) || 'Error desconocido';
-        // Si es error de Token inválido, límite agotado o bloqueo CORS, detener de inmediato
         if (res && (res.corsBlocked || res.status === 401 || res.status === 403 || res.status === 429 || /Token|CORS|internet/i.test(firstError))) {
           showApiStatus(firstError, false);
           showToast(firstError);
@@ -721,10 +842,18 @@
       progressBanner.classList.add('hidden');
     }, 800);
 
-    if (resolvedCount > 0) {
+    if (resolvedCount > 0 && mismatchCount > 0) {
+      const msg = `Se completaron ${resolvedCount} médico(s). Se descartaron ${mismatchCount} DNI(s) porque en el TXT tenían un dígito errado y no coincidían con los apellidos del médico (complétalos manualmente).`;
+      showApiStatus(msg, true);
+      showToast(`Completados: ${resolvedCount} | ${mismatchCount} DNI(s) no coincidían con el apellido.`);
+    } else if (resolvedCount > 0) {
       const msg = `¡Listo! Se completaron y guardaron automáticamente ${resolvedCount} médico(s) por su DNI.`;
       showApiStatus(msg, true);
       showToast(msg);
+    } else if (mismatchCount > 0) {
+      const msg = `Los ${mismatchCount} DNI(s) restantes tienen algún dígito mal leído en el TXT (devuelven otra persona distinta al apellido) y se dejaron sin sobrescribir para registro manual.`;
+      showApiStatus(msg, false);
+      if (!options.silentIfNone) showToast(msg);
     } else if (firstError && !options.silentIfNone) {
       showToast(firstError);
     }
@@ -775,11 +904,13 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
   }
 
-  function upsertDoctor({ id, nombreCompleto, patronTxt, dniMedico }) {
+  function upsertDoctor({ id, nombreCompleto, patronTxt, dniMedico, manualOverride }) {
     const fullClean = formatDoctorShortName(nombreCompleto);
     const patClean = String(patronTxt || '').replace(/\s+/g, ' ').trim().toUpperCase();
-    const dniClean = String(dniMedico || '').replace(/\D/g, '').trim();
+    let dniClean = String(dniMedico || '').replace(/\D/g, '').trim();
 
+    // Si es un guardado manual y el DNI venía errado del TXT, pero el usuario escribió el apellido real,
+    // no atar a un DNI ajeno si fuera a causar conflicto, o marcar manualOverride para respetar el nombre elegido
     if (!fullClean) return false;
 
     if (id) {
@@ -789,29 +920,32 @@
           ...state.doctors[idx],
           nombreCompleto: fullClean,
           patronTxt: patClean,
-          dniMedico: dniClean
+          dniMedico: dniClean,
+          manualOverride: Boolean(manualOverride)
         };
       }
     } else {
-      // Evitar duplicados si ya existe el mismo DNI o mismo patrón TXT
+      // Evitar duplicados si ya existe el mismo patrón TXT o mismo nombre (o mismo DNI compatible)
       const existingIdx = state.doctors.findIndex(d =>
-        (dniClean && d.dniMedico === dniClean) ||
         (patClean && d.patronTxt && normalizeForCompare(d.patronTxt) === normalizeForCompare(patClean)) ||
-        normalizeForCompare(d.nombreCompleto) === normalizeForCompare(fullClean)
+        normalizeForCompare(d.nombreCompleto) === normalizeForCompare(fullClean) ||
+        (dniClean && d.dniMedico === dniClean && areSurnamesCompatible(d.nombreCompleto, fullClean))
       );
       if (existingIdx !== -1) {
         state.doctors[existingIdx] = {
           ...state.doctors[existingIdx],
           nombreCompleto: fullClean,
           patronTxt: patClean || state.doctors[existingIdx].patronTxt,
-          dniMedico: dniClean || state.doctors[existingIdx].dniMedico
+          dniMedico: dniClean || state.doctors[existingIdx].dniMedico,
+          manualOverride: Boolean(manualOverride || state.doctors[existingIdx].manualOverride)
         };
       } else {
         state.doctors.unshift({
           id: uid(),
           nombreCompleto: fullClean,
           patronTxt: patClean,
-          dniMedico: dniClean
+          dniMedico: dniClean,
+          manualOverride: Boolean(manualOverride)
         });
       }
     }
@@ -1306,7 +1440,7 @@
       readConfigFromForm();
       const unmatched = getUnmatchedDoctorsInTxt();
       const manualDni = document.getElementById('inputDocDni').value.replace(/\D/g, '').trim();
-      const sampleDni = (unmatched[0] && unmatched[0].dniMedico) || manualDni;
+      const sampleDni = manualDni || (unmatched[0] && unmatched[0].dniMedico);
       if (!sampleDni) {
         showApiStatus('Sube primero un archivo .txt o escribe un DNI de 8 dígitos en "DNI del médico" abajo para hacer la prueba.', false);
         return;
@@ -1314,14 +1448,20 @@
       showApiStatus(`Probando conexión con el DNI ${sampleDni}...`, true);
       const res = await lookupSingleDni(sampleDni);
       if (res && res.ok) {
-        showApiStatus(`¡Conexión exitosa! DNI ${sampleDni} → ${res.nombreCompleto}`, true);
         const rawItem = unmatched.find(u => u.dniMedico === sampleDni);
-        upsertDoctor({
-          id: null,
-          nombreCompleto: res.nombreCompleto,
-          patronTxt: rawItem ? rawItem.medicoRaw : '',
-          dniMedico: sampleDni
-        });
+        if (rawItem && !areSurnamesCompatible(rawItem.medicoRaw, res.nombreCompleto)) {
+          showApiStatus(`Conexión API exitosa, pero el DNI ${sampleDni} devolvió "${res.nombreCompleto}" (no coincide con "${rawItem.medicoRaw}" por error de lectura en el TXT, así que no se sobrescribió).`, true);
+          return;
+        }
+        showApiStatus(`¡Conexión exitosa! DNI ${sampleDni} → ${res.nombreCompleto}`, true);
+        if (rawItem) {
+          upsertDoctor({
+            id: null,
+            nombreCompleto: res.nombreCompleto,
+            patronTxt: rawItem.medicoRaw,
+            dniMedico: sampleDni
+          });
+        }
       } else {
         showApiStatus((res && res.error) || 'No se pudo completar la prueba.', false);
       }
@@ -1341,8 +1481,13 @@
 
     document.getElementById('btnLookupQuickModal').addEventListener('click', async () => {
       const dni = document.getElementById('quickDocDni').value;
+      const pat = document.getElementById('quickDocPattern').value;
       const res = await lookupSingleDni(dni);
       if (res && res.ok) {
+        if (pat && !areSurnamesCompatible(pat, res.nombreCompleto)) {
+          showToast(`Aviso: El DNI ${dni} pertenece a "${res.nombreCompleto}" (no coincide con "${pat}", posible error de DNI en el TXT).`);
+          return;
+        }
         document.getElementById('quickDocFull').value = res.nombreCompleto;
         showToast(`Encontrado: ${res.nombreCompleto}`);
       } else {
@@ -1385,11 +1530,15 @@
     document.getElementById('btnCancelQuickDoc').addEventListener('click', () => quickModal.classList.add('hidden'));
     document.getElementById('quickDocForm').addEventListener('submit', e => {
       e.preventDefault();
+      const pat = document.getElementById('quickDocPattern').value;
+      const rawDni = document.getElementById('quickDocDni').value.trim();
+      const safeDni = state.ocrMismatchedDnis.has(`${rawDni}|${pat}`) ? '' : rawDni;
       const ok = upsertDoctor({
         id: document.getElementById('quickDocId').value || null,
         nombreCompleto: document.getElementById('quickDocFull').value,
-        patronTxt: document.getElementById('quickDocPattern').value,
-        dniMedico: document.getElementById('quickDocDni').value
+        patronTxt: pat,
+        dniMedico: safeDni,
+        manualOverride: true
       });
       if (ok) {
         quickModal.classList.add('hidden');
@@ -1405,7 +1554,8 @@
         id: state.editingDoctorId,
         nombreCompleto: document.getElementById('inputDocFull').value,
         patronTxt: document.getElementById('inputDocPattern').value,
-        dniMedico: document.getElementById('inputDocDni').value
+        dniMedico: document.getElementById('inputDocDni').value,
+        manualOverride: true
       });
       if (ok) {
         resetDoctorForm();
@@ -1427,11 +1577,13 @@
       const row = btn.closest('.detected-row');
       const input = row.querySelector('.detected-fullname-input');
       if (!input || !input.value.trim()) return;
+      const safeDni = state.ocrMismatchedDnis.has(`${btn.dataset.dni}|${btn.dataset.raw}`) ? '' : btn.dataset.dni;
       upsertDoctor({
         id: null,
         nombreCompleto: input.value,
         patronTxt: btn.dataset.raw,
-        dniMedico: btn.dataset.dni
+        dniMedico: safeDni,
+        manualOverride: true
       });
       showToast('Médico guardado y aplicado.');
     });
@@ -1442,13 +1594,15 @@
       inputs.forEach(input => {
         const val = input.value.replace(/\s+/g, ' ').trim().toUpperCase();
         const raw = input.dataset.raw;
+        const safeDni = state.ocrMismatchedDnis.has(`${input.dataset.dni}|${raw}`) ? '' : input.dataset.dni;
         // Guardar aquellos donde el usuario haya editado/completado el nombre
         if (val && val !== raw) {
           upsertDoctor({
             id: null,
             nombreCompleto: val,
             patronTxt: raw,
-            dniMedico: input.dataset.dni
+            dniMedico: safeDni,
+            manualOverride: true
           });
           savedCount++;
         }
