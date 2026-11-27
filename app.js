@@ -625,22 +625,19 @@
           saveDoctorsToStorage();
         }
 
-        if (data.config && (data.config.token || !state.apiConfig.token)) {
+        if (data.config) {
           state.apiConfig = {
             provider: data.config.provider || state.apiConfig.provider || 'decolecta',
             token: data.config.token || state.apiConfig.token || '',
             customUrl: data.config.customUrl || state.apiConfig.customUrl || '',
-            autoLookupOnUpload: data.config.autoLookupOnUpload !== false
+            autoLookupOnUpload: true
           };
-          syncApiConfigInputs();
-        }
-
-        if (state.hasServerToken && !state.apiConfig.token) {
-          const inp = document.getElementById('inputApiToken');
-          if (inp) inp.placeholder = 'Token activo en servidor (opcional sobreescribir)';
         }
 
         refreshAll();
+        if (state.rawRecords.length > 0 && hasConfiguredApi()) {
+          runAutoLookupForMissingDoctors({ silentIfNone: true });
+        }
       }
     } catch (_) {
       state.serverConnected = false;
@@ -770,10 +767,7 @@
 
     if (!hasConfiguredApi()) {
       if (!options.silentIfNone) {
-        switchTab('medicos');
-        document.getElementById('inputApiToken').focus();
-        showApiStatus('Pega aquí tu Token gratuito (ej. de decolecta.com) y pulsa "Guardar Token" para activar el autocompletado por DNI.', false);
-        showToast('Configura tu Token gratuito para autocompletar por DNI.');
+        showToast('Falta configurar la variable DNI_API_TOKEN en el servidor (Vercel).');
       }
       return;
     }
@@ -1399,74 +1393,6 @@
       state.cancelAutoLookup = true;
     });
 
-    // Configuración de API de consulta DNI
-    document.getElementById('selectApiProvider').addEventListener('change', e => {
-      document.getElementById('customUrlGroup').style.display = e.target.value === 'custom' ? 'block' : 'none';
-    });
-
-    document.getElementById('btnToggleTokenVis').addEventListener('click', e => {
-      const inp = document.getElementById('inputApiToken');
-      const isPass = inp.type === 'password';
-      inp.type = isPass ? 'text' : 'password';
-      e.target.textContent = isPass ? 'Ocultar' : 'Ver';
-    });
-
-    function readConfigFromForm() {
-      state.apiConfig = {
-        provider: document.getElementById('selectApiProvider').value,
-        token: document.getElementById('inputApiToken').value.trim(),
-        customUrl: document.getElementById('inputCustomApiUrl').value.trim(),
-        autoLookupOnUpload: document.getElementById('checkAutoLookup').checked
-      };
-      saveApiConfig();
-    }
-
-    document.getElementById('apiConfigForm').addEventListener('submit', e => {
-      e.preventDefault();
-      readConfigFromForm();
-      showApiStatus('Configuración guardada correctamente.', true);
-      showToast('Configuración de API guardada.');
-      if (state.apiConfig.autoLookupOnUpload && hasConfiguredApi()) {
-        runAutoLookupForMissingDoctors({ silentIfNone: true });
-      }
-    });
-
-    document.getElementById('btnRunBatchLookup').addEventListener('click', () => {
-      readConfigFromForm();
-      runAutoLookupForMissingDoctors({ silentIfNone: false });
-    });
-
-    document.getElementById('btnTestApiDni').addEventListener('click', async () => {
-      readConfigFromForm();
-      const unmatched = getUnmatchedDoctorsInTxt();
-      const manualDni = document.getElementById('inputDocDni').value.replace(/\D/g, '').trim();
-      const sampleDni = manualDni || (unmatched[0] && unmatched[0].dniMedico);
-      if (!sampleDni) {
-        showApiStatus('Sube primero un archivo .txt o escribe un DNI de 8 dígitos en "DNI del médico" abajo para hacer la prueba.', false);
-        return;
-      }
-      showApiStatus(`Probando conexión con el DNI ${sampleDni}...`, true);
-      const res = await lookupSingleDni(sampleDni);
-      if (res && res.ok) {
-        const rawItem = unmatched.find(u => u.dniMedico === sampleDni);
-        if (rawItem && !areSurnamesCompatible(rawItem.medicoRaw, res.nombreCompleto)) {
-          showApiStatus(`Conexión API exitosa, pero el DNI ${sampleDni} devolvió "${res.nombreCompleto}" (no coincide con "${rawItem.medicoRaw}" por error de lectura en el TXT, así que no se sobrescribió).`, true);
-          return;
-        }
-        showApiStatus(`¡Conexión exitosa! DNI ${sampleDni} → ${res.nombreCompleto}`, true);
-        if (rawItem) {
-          upsertDoctor({
-            id: null,
-            nombreCompleto: res.nombreCompleto,
-            patronTxt: rawItem.medicoRaw,
-            dniMedico: sampleDni
-          });
-        }
-      } else {
-        showApiStatus((res && res.error) || 'No se pudo completar la prueba.', false);
-      }
-    });
-
     // Botones individuales "🔍 Buscar DNI" en formulario manual y modal rápido
     document.getElementById('btnLookupSingleForm').addEventListener('click', async () => {
       const dni = document.getElementById('inputDocDni').value;
@@ -1682,7 +1608,6 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    syncApiConfigInputs();
     bindEvents();
     refreshAll();
     initServerConnection();
