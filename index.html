@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ordenador de Citas EsSalud — Abancay / Andahuaylas</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Cabecera Principal -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-logo">ES</div>
+        <div class="brand-text">
+          <h1>Ordenador de Citas Médicas TXT → Excel</h1>
+          <p>Agrupación automática: H.II Abancay · H.I Andahuaylas · Otros Centros + Autocompletado de Médicos</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="btnHeaderUpload" class="btn btn-light">Subir archivo .TXT</button>
+        <button type="button" id="btnExportExcel" class="btn btn-excel" disabled>Descargar Excel (.xlsx)</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Pestañas de Navegación -->
+  <nav class="main-nav">
+    <div class="nav-inner">
+      <div class="nav-tabs">
+        <button type="button" class="nav-tab active" data-tab="citas">
+          Citas Ordenadas
+          <span id="badgeCitasCount" class="badge badge-neutral">0</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="medicos">
+          Directorio de Médicos
+          <span id="badgeDoctorsCount" class="badge badge-neutral">0</span>
+          <span id="badgeUnmatched" class="badge badge-warning hidden">0 sin completar</span>
+        </button>
+      </div>
+      <div id="serverStatusPill" class="server-pill">
+        Modo navegador
+      </div>
+    </div>
+  </nav>
+
+  <!-- Contenido Principal -->
+  <main class="container">
+    <input type="file" id="fileInputTxt" accept=".txt,text/plain" hidden />
+
+    <!-- ==================== VISTA 1: CITAS ORDENADAS ==================== -->
+    <div id="panel-citas" class="view-panel active">
+      <div class="upload-grid">
+        <div id="dropzone" class="dropzone">
+          <div class="dropzone-info">
+            <div class="dropzone-icon">📄</div>
+            <div>
+              <h2>Cargar reporte TXT de citas</h2>
+              <p id="loadedFileLabel">Arrastra aquí tu archivo .txt de citas o haz clic en "Seleccionar TXT"</p>
+            </div>
+          </div>
+          <div class="dropzone-buttons">
+            <button type="button" id="btnSelectTxt" class="btn btn-primary">Seleccionar TXT</button>
+            <button type="button" id="btnOpenPaste" class="btn btn-outline">Pegar texto</button>
+          </div>
+        </div>
+
+        <div class="stats-card">
+          <div class="stat-item stat-total">
+            <span class="stat-label">Total Citas</span>
+            <span id="statTotal" class="stat-value">0</span>
+          </div>
+          <div class="stat-item stat-abancay">
+            <span class="stat-label">H.II Abancay</span>
+            <span id="statAbancay" class="stat-value">0</span>
+          </div>
+          <div class="stat-item stat-andahuaylas">
+            <span class="stat-label">H.I Andahuaylas</span>
+            <span id="statAndahuaylas" class="stat-value">0</span>
+          </div>
+          <div class="stat-item stat-otros">
+            <span class="stat-label">Otros Centros</span>
+            <span id="statOtros" class="stat-value">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Barra de progreso cuando consulta DNIs automáticamente -->
+      <div id="autoLookupBanner" class="progress-banner hidden">
+        <div class="progress-top">
+          <span id="autoLookupText">Consultando nombres de médicos por DNI...</span>
+          <button type="button" id="btnCancelAutoLookup" class="btn btn-outline btn-sm">Detener</button>
+        </div>
+        <div class="progress-track">
+          <div id="autoLookupBar" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <!-- Aviso de médicos con nombre incompleto -->
+      <div id="unmatchedBanner" class="alert-banner hidden">
+        <div class="alert-banner-text">
+          Hay <strong id="unmatchedCountText">0</strong> médico(s) en este archivo cuyo nombre completo aún no está registrado en tu directorio.
+          Puedes autocompletarlos por su DNI o registrarlos manualmente para que salgan completos en el Excel.
+        </div>
+        <div class="alert-banner-actions">
+          <button type="button" id="btnAutoCompleteNow" class="btn btn-primary btn-sm">
+            ⚡ Autocompletar por DNI
+          </button>
+          <button type="button" id="btnGoCompleteDoctors" class="btn btn-warning btn-sm">
+            Completar manualmente →
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra de búsqueda, filtros y exportación -->
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <input
+            type="search"
+            id="searchInput"
+            class="input search-input"
+            placeholder="Buscar médico, paciente, DNI, acto médico o servicio..."
+          />
+          <select id="sedeSelect" class="select" aria-label="Filtrar por sede">
+            <option value="all">Todas las sedes (Agrupadas)</option>
+            <option value="abancay">Solo H.II Abancay</option>
+            <option value="andahuaylas">Solo H.I Andahuaylas</option>
+            <option value="otros">Solo Otros Centros</option>
+          </select>
+          <select id="sortSelect" class="select" aria-label="Ordenar dentro de cada sede">
+            <option value="original" selected>Orden original del TXT</option>
+            <option value="medico_hora">Ordenar por: Médico y Hora</option>
+            <option value="servicio_medico_hora">Ordenar por: Servicio, Médico y Hora</option>
+            <option value="hora">Ordenar por: Fecha y Hora</option>
+          </select>
+        </div>
+        <div>
+          <button type="button" id="btnCopyTable" class="btn btn-outline" disabled>Copiar para pegar</button>
+        </div>
+      </div>
+
+      <!-- Estado vacío -->
+      <div id="emptyState" class="empty-state">
+        <h3>Aún no has subido ningún archivo TXT</h3>
+        <p>Sube tu reporte en formato <code>.txt</code> o pega el contenido directamente para ordenar las citas y descargar el archivo Excel.</p>
+        <button type="button" id="btnEmptyUpload" class="btn btn-primary">Seleccionar archivo .TXT</button>
+      </div>
+
+      <!-- Contenedor de tablas agrupadas (Abancay -> Andahuaylas -> Otros) -->
+      <div id="tablesContainer"></div>
+
+      <!-- Detalle de líneas no reconocidas (encabezados/separadores) -->
+      <details id="ignoredBox" class="ignored-box" style="display: none;">
+        <summary id="ignoredSummary"></summary>
+        <pre id="ignoredPre"></pre>
+      </details>
+    </div>
+
+    <!-- ==================== VISTA 2: DIRECTORIO DE MÉDICOS ==================== -->
+    <div id="panel-medicos" class="view-panel">
+      <!-- Tarjeta Horizontal Superior: Autocompletado Automático por DNI -->
+      <div class="panel-card api-wide-card">
+        <form id="apiConfigForm">
+          <div class="api-wide-header">
+            <div>
+              <h3>⚡ Autocompletado Automático por DNI (API)</h3>
+              <p class="panel-subtitle">
+                Conecta un Token gratuito (ej. <strong>decolecta.com</strong> con 1,000 consultas gratis/mes o <strong>apiperu.dev</strong>). Cada médico nuevo se consulta <strong>una sola vez</strong> y queda guardado.
+              </p>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="checkAutoLookup" checked />
+              <span>Autocompletar automáticamente al subir cada <code>.txt</code></span>
+            </label>
+          </div>
+
+          <div class="api-wide-grid">
+            <div class="form-group api-wide-field">
+              <label for="selectApiProvider">Proveedor de consulta DNI</label>
+              <select id="selectApiProvider" class="select" style="width: 100%;">
+                <option value="decolecta">Decolecta / Apis.net.pe (1,000 gratis/mes)</option>
+                <option value="apiperu">ApiPeru.dev (Plan gratuito)</option>
+                <option value="factiliza">Factiliza (Plan gratuito)</option>
+                <option value="custom">URL personalizada ({dni})</option>
+              </select>
+            </div>
+
+            <div id="customUrlGroup" class="form-group api-wide-field" style="display: none;">
+              <label for="inputCustomApiUrl">URL del endpoint con {dni}</label>
+              <input
+                type="url"
+                id="inputCustomApiUrl"
+                class="input"
+                placeholder="https://mi-api.com/v1/dni/{dni}"
+              />
+            </div>
+
+            <div class="form-group api-wide-field token-field">
+              <label for="inputApiToken">Token de acceso (API Key / Bearer Token)</label>
+              <div class="input-with-btn">
+                <input
+                  type="password"
+                  id="inputApiToken"
+                  class="input"
+                  placeholder="Pega aquí tu token gratuito..."
+                  autocomplete="off"
+                />
+                <button type="button" id="btnToggleTokenVis" class="btn btn-outline btn-sm">Ver</button>
+              </div>
+            </div>
+
+            <div class="api-wide-actions">
+              <button type="submit" class="btn btn-primary">Guardar Token</button>
+              <button type="button" id="btnTestApiDni" class="btn btn-outline">Probar conexión</button>
+              <button type="button" id="btnRunBatchLookup" class="btn btn-excel">Completar faltantes</button>
+            </div>
+          </div>
+
+          <div id="apiStatusMsg" class="api-status-msg hidden"></div>
+        </form>
+      </div>
+
+      <div class="doctors-layout">
+        <!-- Columna Izquierda: Formulario Manual + Respaldo -->
+        <div>
+          <div class="panel-card">
+            <h3 id="docFormTitle">Registrar Médico Manualmente</h3>
+            <p class="panel-subtitle">
+              También puedes agregar, editar o corregir cualquier médico a mano en cualquier momento.
+            </p>
+            <form id="doctorForm">
+              <div class="form-group">
+                <label for="inputDocDni">DNI del médico (opcional)</label>
+                <div class="input-with-btn">
+                  <input
+                    type="text"
+                    id="inputDocDni"
+                    class="input"
+                    placeholder="Ej: 12345678"
+                    maxlength="12"
+                  />
+                  <button type="button" id="btnLookupSingleForm" class="btn btn-outline btn-sm" title="Buscar nombre por DNI usando tu Token">🔍 Buscar DNI</button>
+                </div>
+                <small>Garantiza coincidencia exacta al 100% incluso si el apellido vino cortado.</small>
+              </div>
+              <div class="form-group">
+                <label for="inputDocFull">Nombre completo del médico *</label>
+                <input
+                  type="text"
+                  id="inputDocFull"
+                  class="input"
+                  placeholder="Ej: PEREZ GOMEZ JUAN"
+                  required
+                />
+                <small>Solo los dos apellidos y el primer nombre (ej: PEREZ GOMEZ JUAN).</small>
+              </div>
+              <div class="form-group">
+                <label for="inputDocPattern">Texto recortado en el TXT (opcional)</label>
+                <input
+                  type="text"
+                  id="inputDocPattern"
+                  class="input"
+                  placeholder="Ej: PEREZ GOMEZ JU"
+                />
+                <small>Si se deja vacío, coincidirá automáticamente con el inicio del nombre completo.</small>
+              </div>
+              <div class="form-actions">
+                <button type="submit" id="btnSubmitDoc" class="btn btn-primary">Guardar Médico</button>
+                <button type="button" id="btnCancelEditDoc" class="btn btn-outline" style="display: none;">Cancelar edición</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <h3>Respaldo de tu lista de médicos</h3>
+            <p class="panel-subtitle">
+              Los médicos quedan guardados automáticamente en este navegador. También puedes exportar o importar tu lista en un archivo <code>.json</code> para usarla en otra PC.
+            </p>
+            <input type="file" id="fileImportDoctorsJson" accept=".json,application/json" hidden />
+            <div style="display: flex; gap: 0.55rem; flex-wrap: wrap;">
+              <button type="button" id="btnExportDoctorsJson" class="btn btn-outline btn-sm">Exportar lista (.json)</button>
+              <button type="button" id="btnImportDoctorsJson" class="btn btn-outline btn-sm">Importar lista (.json)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Columna Derecha: Completado rápido del TXT actual + Tabla editable -->
+        <div>
+          <div id="detectedDoctorsCard" class="panel-card">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.35rem;">
+              <h3 style="margin: 0;">Médicos detectados en el TXT actual sin completar</h3>
+              <button type="button" id="btnSaveAllDetected" class="btn btn-primary btn-sm">
+                Guardar todos los editados
+              </button>
+            </div>
+            <p class="panel-subtitle">
+              Escribe las letras faltantes al final de cada nombre y pulsa <strong>Guardar</strong> (o edita varios y pulsa <em>Guardar todos los editados</em>).
+            </p>
+            <div id="detectedDoctorsList" class="detected-list"></div>
+          </div>
+
+          <div class="panel-card">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.85rem;">
+              <h3 style="margin: 0;">Médicos Guardados en el Directorio</h3>
+              <input
+                type="search"
+                id="doctorSearchInput"
+                class="input"
+                style="min-width: 240px;"
+                placeholder="Buscar médico guardado..."
+              />
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nombre Completo (para Excel)</th>
+                    <th>Coincidencia TXT</th>
+                    <th>DNI Médico</th>
+                    <th style="text-align: right;">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="doctorsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Modal Rápido para Completar / Editar Médico haciendo clic en la tabla -->
+  <div id="quickDocModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Completar / Editar Nombre del Médico</h3>
+        <button type="button" id="btnCloseQuickDoc" class="close-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <p style="margin: 0 0 0.9rem; font-size: 0.84rem; color: var(--text-muted);">
+        Detectado en TXT: <strong id="quickDocRawInfo"></strong>
+      </p>
+      <form id="quickDocForm">
+        <input type="hidden" id="quickDocId" />
+        <div class="form-group">
+          <label for="quickDocFull">Nombre completo del médico *</label>
+          <input type="text" id="quickDocFull" class="input" required />
+        </div>
+        <div class="form-group">
+          <label for="quickDocPattern">Coincidencia TXT</label>
+          <input type="text" id="quickDocPattern" class="input" />
+        </div>
+        <div class="form-group">
+          <label for="quickDocDni">DNI del médico</label>
+          <div class="input-with-btn">
+            <input type="text" id="quickDocDni" class="input" />
+            <button type="button" id="btnLookupQuickModal" class="btn btn-outline btn-sm">🔍 Consultar DNI</button>
+          </div>
+        </div>
+        <div class="form-actions" style="justify-content: flex-end;">
+          <button type="button" id="btnCancelQuickDoc" class="btn btn-outline">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar y aplicar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal para Pegar Texto Directamente -->
+  <div id="pasteModal" class="modal-backdrop hidden">
+    <div class="modal" style="max-width: 680px;">
+      <div class="modal-header">
+        <h3>Pegar contenido del TXT</h3>
+        <button type="button" id="btnClosePaste" class="close-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="form-group">
+        <label for="pasteTextarea">Pega aquí las líneas de citas tal como salen del reporte:</label>
+        <textarea id="pasteTextarea" class="textarea" rows="10" style="width: 100%; font-family: monospace; font-size: 0.78rem;" placeholder="APELLIDOS NOMBRES 12345678 1000001 MEDICINA GENE ATEN.MED.AMBUL. ..."></textarea>
+      </div>
+      <div class="form-actions" style="justify-content: flex-end;">
+        <button type="button" id="btnCancelPaste" class="btn btn-outline">Cancelar</button>
+        <button type="button" id="btnProcessPaste" class="btn btn-primary">Procesar citas</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notificación flotante -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="xlsx-builder.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
