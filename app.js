@@ -208,7 +208,7 @@
   function extractPhones(rawPhoneSegment, gluedToStatus) {
     const parts = String(rawPhoneSegment || '')
       .split('/')
-      .map(p => p.replace(/[^\d+]/g, '').trim())
+      .map(p => p.replace(/\D/g, '').trim())
       .filter(Boolean);
 
     if (parts.length === 0) return '';
@@ -217,15 +217,26 @@
     const [p1, p2] = parts;
     if (p1 === p2) return p1;
 
-    // En el TXT de EsSalud el campo teléfono mide 19 caracteres ("914526248 / 9745767"),
-    // cortando los últimos 2 dígitos del 2° celular y pegándolo a PENDIENTE.
-    // Si el 1° ya es un celular completo de 9 dígitos y el 2° quedó truncado (<9 dígitos pegado al estado),
-    // devolvemos el número completo válido.
     if (gluedToStatus && p1.length >= 9 && p2.startsWith('9') && p2.length < 9) {
       return p1;
     }
 
-    return parts.join(' / ');
+    // Priorizar el celular completo de 9 dígitos para que el campo siempre sea numérico único
+    const mobile9 = parts.find(p => /^9\d{8}$/.test(p));
+    if (mobile9) return mobile9;
+
+    return p1;
+  }
+
+  function formatAppointmentStatus(estadoRaw) {
+    const clean = String(estadoRaw || '').trim().toUpperCase();
+    if (!clean || /^PENDIENTE$/i.test(clean)) {
+      return '-';
+    }
+    if (/^(?:ANULAD|CANCELAD)/i.test(clean)) {
+      return 'CITA ANULADA EN EL SISTEMA';
+    }
+    return clean;
   }
 
   function parseLine(line, lineNumber) {
@@ -279,7 +290,7 @@
     let lugarRaw = '';
     let gluedToStatus = false;
 
-    const statusMatch = restRight.match(/(PENDIENTE|NO\s+ATENDID[OA]|ATENDID[OA]|CITAD[OA]|REPROGRAMAD[OA]|INASISTENTE|ANULAD[OA]|CANCELAD[OA])\s*(.*)$/i);
+    const statusMatch = restRight.match(/(PENDIENTE|NO\s+ATENDID[OA]?|ATENDID[OA]?|CITAD[OA]?|REPROGRAMAD[OA]?|INASISTENTE|ANULAD[OA]?|CANCELAD[OA]?)\s*(.*)$/i);
     if (statusMatch) {
       const beforeStatus = restRight.slice(0, statusMatch.index);
       gluedToStatus = beforeStatus.length > 0 && !/\s$/.test(beforeStatus);
@@ -291,6 +302,7 @@
     }
 
     const telefono = extractPhones(rawTelefonos, gluedToStatus);
+    const estadoImpreso = formatAppointmentStatus(estado);
     const { group, lugarNorm } = classifyPlace(lugarRaw);
 
     return {
@@ -314,6 +326,7 @@
         telefono,
         rawTelefonos,
         estado,
+        estadoImpreso,
         lugarRaw,
         lugarNorm,
         group
@@ -478,6 +491,7 @@
   // Exportar utilidades para pruebas automatizadas en Node.js
   global.EsSaludParser = {
     formatDoctorShortName,
+    formatAppointmentStatus,
     areSurnamesCompatible,
     cleanServiceName,
     classifyPlace,
@@ -509,6 +523,7 @@
     cancelAutoLookup: false,
     searchQuery: '',
     sedeFilter: 'all',
+    estadoFilter: 'all',
     sortMode: 'original',
     doctorSearchQuery: '',
     editingDoctorId: null
@@ -995,9 +1010,15 @@
       if (state.sedeFilter !== 'all' && rec.group !== state.sedeFilter) {
         return false;
       }
+      if (state.estadoFilter === 'pendiente' && rec.estadoImpreso !== '-') {
+        return false;
+      }
+      if (state.estadoFilter === 'anulado' && rec.estadoImpreso !== 'CITA ANULADA EN EL SISTEMA') {
+        return false;
+      }
       if (!q) return true;
       const haystack = normalizeForCompare(
-        `${rec.medicoResuelto} ${rec.medicoRaw} ${rec.servicioLimpio} ${rec.actoMedico} ${rec.dniPaciente} ${rec.paciente} ${rec.telefono} ${rec.fecha} ${rec.lugarNorm}`
+        `${rec.medicoResuelto} ${rec.medicoRaw} ${rec.servicioLimpio} ${rec.actoMedico} ${rec.dniPaciente} ${rec.paciente} ${rec.telefono} ${rec.fecha} ${rec.lugarNorm} ${rec.estadoImpreso}`
       );
       return haystack.includes(q);
     });
@@ -1095,6 +1116,7 @@
         <td class="col-mono">${escapeHtml(rec.telefono || '-')}</td>
         <td class="col-mono">${escapeHtml(rec.fecha)}</td>
         <td class="col-mono">${escapeHtml(rec.hora)}</td>
+        <td>${escapeHtml(rec.estadoImpreso || '-')}</td>
       </tr>`;
     }).join('');
 
@@ -1116,6 +1138,7 @@
                 <th>Teléfono</th>
                 <th>Fecha</th>
                 <th>Hora</th>
+                <th>Estado</th>
               </tr>
             </thead>
             <tbody>${rowsHtml}</tbody>
@@ -1276,7 +1299,12 @@
 
   function exportToExcel() {
     if (state.rawRecords.length === 0) return;
-    const grouped = groupAndOrderRecords(state.rawRecords, state.sortMode);
+    const activeRecords = getFilteredRecords();
+    if (activeRecords.length === 0) {
+      showToast('No hay citas con el filtro seleccionado para exportar.');
+      return;
+    }
+    const grouped = groupAndOrderRecords(activeRecords, state.sortMode);
     const bytes = global.XlsxBuilder.buildAppointmentsWorkbook(grouped);
     const blob = new Blob([bytes], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -1297,7 +1325,7 @@
     if (state.rawRecords.length === 0) return;
     const grouped = groupAndOrderRecords(getFilteredRecords(), state.sortMode);
     const lines = [];
-    const header = ['NOMBRE DEL MEDICO', 'SERVICIO', 'ACTO MEDICO', 'DNI PACIENTE', 'NOMBRE DEL PACIENTE', 'TELEFONO', 'FECHA', 'HORA'].join('\t');
+    const header = ['NOMBRE DEL MEDICO', 'SERVICIO', 'ACTO MEDICO', 'DNI PACIENTE', 'NOMBRE DEL PACIENTE', 'TELEFONO', 'FECHA', 'HORA', 'ESTADO'].join('\t');
 
     const blocks = [
       ['H.II ABANCAY', grouped.abancay],
@@ -1318,7 +1346,8 @@
           r.paciente,
           r.telefono || '-',
           r.fecha,
-          r.hora
+          r.hora,
+          r.estadoImpreso || '-'
         ].join('\t'));
       }
       lines.push('');
@@ -1428,6 +1457,10 @@
     });
     document.getElementById('sedeSelect').addEventListener('change', e => {
       state.sedeFilter = e.target.value;
+      renderTables();
+    });
+    document.getElementById('estadoSelect').addEventListener('change', e => {
+      state.estadoFilter = e.target.value;
       renderTables();
     });
     document.getElementById('sortSelect').addEventListener('change', e => {

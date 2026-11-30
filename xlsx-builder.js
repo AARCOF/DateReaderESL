@@ -138,18 +138,15 @@
   }
 
   /**
-   * Estilos predefinidos en styles.xml:
+   * Estilos predefinidos en styles.xml (SIN color de fondo en las filas):
    * 0: Normal
-   * 1: Título Principal (Azul Oscuro institucional, texto blanco 13pt negrita)
-   * 2: Subtítulo / Metadatos (Gris suave, cursiva/normal)
-   * 3: Banner Grupo Abancay (Azul EsSalud #00529B, blanco 11pt negrita)
-   * 4: Banner Grupo Andahuaylas (Verde Azulado #0F766E, blanco 11pt negrita)
-   * 5: Banner Grupo Otros (Índigo/Pizarra #4338CA, blanco 11pt negrita)
-   * 6: Encabezado de Tabla (Fondo #E2E8F0, texto oscuro #0F172A negrita, bordes)
-   * 7: Celda Texto Normal izquierda con bordes finos (@)
-   * 8: Celda Texto Centrado con bordes finos (@) -> para DNI, Acto Médico, Teléfono, Fecha, Hora
-   * 9: Celda Texto Alterna (zebra) izquierda con bordes finos (@)
-   * 10: Celda Texto Alterna (zebra) centrada con bordes finos (@)
+   * 1: Título Principal (13pt negrita, sin relleno)
+   * 2: Subtítulo / Metadatos (10pt gris oscuro, sin relleno)
+   * 3: Encabezado de Sede / Bloque (11pt negrita, borde inferior, sin relleno)
+   * 4: Encabezado de Columnas (10pt negrita centrado, bordes, sin relleno)
+   * 5: Celda Texto izquierda con bordes finos (@)
+   * 6: Celda Texto centrado con bordes finos (@) -> Fecha, Hora, Estado
+   * 7: Celda Numérica entera centrada con bordes finos (numFmtId=1 -> '0') -> Acto Médico, DNI, Teléfono
    */
   function buildStylesXml() {
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -157,25 +154,18 @@
   <numFmts count="1">
     <numFmt numFmtId="164" formatCode="@"/>
   </numFmts>
-  <fonts count="6">
-    <font><sz val="10"/><color rgb="FF1E293B"/><name val="Calibri"/></font>
-    <font><b/><sz val="13"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
-    <font><sz val="10"/><color rgb="FF475569"/><name val="Calibri"/></font>
-    <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
-    <font><b/><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>
-    <font><b/><sz val="10"/><color rgb="FF1E293B"/><name val="Calibri"/></font>
+  <fonts count="5">
+    <font><sz val="10"/><color rgb="FF000000"/><name val="Calibri"/></font>
+    <font><b/><sz val="13"/><color rgb="FF000000"/><name val="Calibri"/></font>
+    <font><sz val="10"/><color rgb="FF334155"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/></font>
+    <font><b/><sz val="10"/><color rgb="FF000000"/><name val="Calibri"/></font>
   </fonts>
-  <fills count="8">
+  <fills count="2">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF0B3B68"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF00529B"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF0F766E"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF4338CA"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>
   </fills>
-  <borders count="3">
+  <borders count="4">
     <border><left/><right/><top/><bottom/><diagonal/></border>
     <border>
       <left style="thin"><color rgb="FFCBD5E1"/></left>
@@ -187,32 +177,31 @@
     <border>
       <left style="thin"><color rgb="FF94A3B8"/></left>
       <right style="thin"><color rgb="FF94A3B8"/></right>
-      <top style="medium"><color rgb="FF64748B"/></top>
-      <bottom style="medium"><color rgb="FF64748B"/></bottom>
+      <top style="medium"><color rgb="FF475569"/></top>
+      <bottom style="medium"><color rgb="FF475569"/></bottom>
+      <diagonal/>
+    </border>
+    <border>
+      <left/><right/><top/>
+      <bottom style="medium"><color rgb="FF0F172A"/></bottom>
       <diagonal/>
     </border>
   </borders>
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="11">
+  <cellXfs count="8">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-    <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">
-      <alignment horizontal="left" vertical="center" indent="1"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1">
+      <alignment horizontal="left" vertical="center"/>
     </xf>
-    <xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">
-      <alignment horizontal="left" vertical="center" indent="1"/>
+    <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1">
+      <alignment horizontal="left" vertical="center"/>
     </xf>
-    <xf numFmtId="0" fontId="3" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">
-      <alignment horizontal="left" vertical="center" indent="1"/>
+    <xf numFmtId="0" fontId="3" fillId="0" borderId="3" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="left" vertical="center"/>
     </xf>
-    <xf numFmtId="0" fontId="3" fillId="5" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">
-      <alignment horizontal="left" vertical="center" indent="1"/>
-    </xf>
-    <xf numFmtId="0" fontId="3" fillId="6" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">
-      <alignment horizontal="left" vertical="center" indent="1"/>
-    </xf>
-    <xf numFmtId="164" fontId="4" fillId="7" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+    <xf numFmtId="164" fontId="4" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">
       <alignment horizontal="center" vertical="center" wrapText="1"/>
     </xf>
     <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">
@@ -221,10 +210,7 @@
     <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">
       <alignment horizontal="center" vertical="center"/>
     </xf>
-    <xf numFmtId="164" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
-      <alignment horizontal="left" vertical="center"/>
-    </xf>
-    <xf numFmtId="164" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+    <xf numFmtId="1" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">
       <alignment horizontal="center" vertical="center"/>
     </xf>
   </cellXfs>
@@ -253,9 +239,13 @@
         if (cell === null || cell === undefined) return '';
         const ref = `${colLetter(cIdx)}${rowNum}`;
         const val = typeof cell === 'object' ? cell.v : cell;
+        const cellType = typeof cell === 'object' ? cell.t : undefined;
         const styleIdx = (typeof cell === 'object' && cell.s !== undefined) ? cell.s : 0;
         if (val === '' || val === null || val === undefined) {
           return `<c r="${ref}" s="${styleIdx}"/>`;
+        }
+        if (cellType === 'n' && typeof val === 'number' && Number.isFinite(val)) {
+          return `<c r="${ref}" s="${styleIdx}"><v>${val}</v></c>`;
         }
         return `<c r="${ref}" s="${styleIdx}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(val)}</t></is></c>`;
       }).join('');
@@ -355,17 +345,20 @@
     return createZipBlob(files);
   }
 
+  function toNumericOrDashCell(rawVal, numStyle, textCenterStyle) {
+    const str = String(rawVal ?? '').trim();
+    if (/^\d+$/.test(str)) {
+      const num = Number(str);
+      if (Number.isSafeInteger(num)) {
+        return { v: num, t: 'n', s: numStyle };
+      }
+    }
+    return { v: str || '-', s: textCenterStyle };
+  }
+
   /**
-   * Construye el archivo Excel (.xlsx) para las citas agrupadas.
-   * Columnas exactas solicitadas:
-   * 1. Nombre del Médico
-   * 2. Nombre del Servicio
-   * 3. Acto Médico
-   * 4. DNI del Paciente
-   * 5. Nombre del Paciente
-   * 6. Número de Teléfono
-   * 7. Fecha de Cita
-   * 8. Hora de Cita
+   * Construye el archivo Excel (.xlsx) para las citas agrupadas, sin colores en las filas
+   * y con formato numérico real para Acto Médico, DNI y Teléfono.
    */
   function buildAppointmentsWorkbook(groupedData, options = {}) {
     const headers = [
@@ -376,31 +369,36 @@
       'NOMBRE DEL PACIENTE',
       'TELÉFONO',
       'FECHA',
-      'HORA'
+      'HORA',
+      'ESTADO'
     ];
-    const lastCol = colLetter(headers.length - 1); // 'H'
+    const lastCol = colLetter(headers.length - 1); // 'I'
 
-    function recordToCells(rec, isOdd, includeSedeSuffix) {
-      const sLeft = isOdd ? 9 : 7;
-      const sCenter = isOdd ? 10 : 8;
+    function recordToCells(rec, includeSedeSuffix) {
+      const sLeft = 5;
+      const sCenter = 6;
+      const sNum = 7;
       const servicioLabel = includeSedeSuffix && rec.lugarNorm
         ? `${rec.servicioLimpio} (${rec.lugarNorm})`
         : rec.servicioLimpio;
+      const estadoLabel = rec.estadoImpreso || '-';
+
       return [
         { v: rec.medicoResuelto, s: sLeft },
         { v: servicioLabel, s: sLeft },
-        { v: rec.actoMedico, s: sCenter },
-        { v: rec.dniPaciente, s: sCenter },
+        toNumericOrDashCell(rec.actoMedico, sNum, sCenter),
+        toNumericOrDashCell(rec.dniPaciente, sNum, sCenter),
         { v: rec.paciente, s: sLeft },
-        { v: rec.telefono || '-', s: sCenter },
+        toNumericOrDashCell(rec.telefono, sNum, sCenter),
         { v: rec.fecha, s: sCenter },
-        { v: rec.hora, s: sCenter }
+        { v: rec.hora, s: sCenter },
+        { v: estadoLabel, s: sCenter }
       ];
     }
 
     function computeWidths(records) {
-      const mins = [30, 26, 14, 14, 32, 16, 13, 10];
-      const maxs = [48, 38, 18, 18, 46, 24, 15, 12];
+      const mins = [30, 26, 14, 14, 32, 14, 13, 10, 14];
+      const maxs = [48, 38, 18, 18, 46, 20, 15, 12, 30];
       const widths = [...mins];
       for (const rec of records) {
         const vals = [
@@ -411,7 +409,8 @@
           rec.paciente,
           rec.telefono || '-',
           rec.fecha,
-          rec.hora
+          rec.hora,
+          rec.estadoImpreso || '-'
         ];
         vals.forEach((v, idx) => {
           const len = String(v || '').length + 3;
@@ -436,7 +435,7 @@
 
     const fechaGen = options.generatedAt || new Date().toLocaleString('es-PE');
     consolidatedRows.push({
-      height: 28,
+      height: 26,
       cells: [
         { v: 'REPORTE ORDENADO DE CITAS MÉDICAS (ABANCAY / ANDAHUAYLAS)', s: 1 },
         ...Array(headers.length - 1).fill({ v: '', s: 1 })
@@ -463,20 +462,17 @@
     const sections = [
       {
         title: `1. H.II ABANCAY (${groupedData.abancay.length} CITAS)`,
-        style: 3,
         items: groupedData.abancay,
         alwaysShow: groupedData.abancay.length > 0
       },
       {
         title: `2. H.I ANDAHUAYLAS (${groupedData.andahuaylas.length} CITAS)`,
-        style: 4,
         items: groupedData.andahuaylas,
         alwaysShow: groupedData.andahuaylas.length > 0
       }
     ];
 
     if (groupedData.otros.length > 0) {
-      // Sub-agrupar Otros por centro asistencial para claridad total
       const byCenter = new Map();
       for (const item of groupedData.otros) {
         const key = item.lugarNorm || 'OTROS CENTROS';
@@ -488,7 +484,6 @@
         subIdx++;
         sections.push({
           title: `3.${subIdx > 1 ? subIdx + ' ' : ' '}OTROS CENTROS — ${centerName} (${items.length} CITAS)`,
-          style: 5,
           items,
           alwaysShow: true
         });
@@ -499,23 +494,23 @@
       if (!sec.alwaysShow) continue;
       const bannerRowNum = consolidatedRows.length + 1;
       consolidatedRows.push({
-        height: 25,
+        height: 24,
         cells: [
-          { v: sec.title, s: sec.style },
-          ...Array(headers.length - 1).fill({ v: '', s: sec.style })
+          { v: sec.title, s: 3 },
+          ...Array(headers.length - 1).fill({ v: '', s: 3 })
         ]
       });
       consolidatedMerges.push(`A${bannerRowNum}:${lastCol}${bannerRowNum}`);
 
       consolidatedRows.push({
-        height: 24,
-        cells: headers.map(h => ({ v: h, s: 6 }))
+        height: 23,
+        cells: headers.map(h => ({ v: h, s: 4 }))
       });
 
-      sec.items.forEach((rec, idx) => {
+      sec.items.forEach(rec => {
         consolidatedRows.push({
           height: 20,
-          cells: recordToCells(rec, idx % 2 === 1, false)
+          cells: recordToCells(rec, false)
         });
       });
 
@@ -532,28 +527,28 @@
     ];
 
     // Pestañas adicionales individuales con AutoFiltro listo para usar en Excel
-    function buildSingleGroupSheet(sheetName, bannerTitle, bannerStyle, items, includeCenterInOther) {
+    function buildSingleGroupSheet(sheetName, bannerTitle, items, includeCenterInOther) {
       const rows = [];
       const merges = [];
 
       rows.push({
-        height: 26,
+        height: 24,
         cells: [
-          { v: `${bannerTitle} — ${items.length} CITAS`, s: bannerStyle },
-          ...Array(headers.length - 1).fill({ v: '', s: bannerStyle })
+          { v: `${bannerTitle} — ${items.length} CITAS`, s: 3 },
+          ...Array(headers.length - 1).fill({ v: '', s: 3 })
         ]
       });
       merges.push(`A1:${lastCol}1`);
 
       rows.push({
-        height: 24,
-        cells: headers.map(h => ({ v: h, s: 6 }))
+        height: 23,
+        cells: headers.map(h => ({ v: h, s: 4 }))
       });
 
-      items.forEach((rec, idx) => {
+      items.forEach(rec => {
         rows.push({
           height: 20,
-          cells: recordToCells(rec, idx % 2 === 1, includeCenterInOther)
+          cells: recordToCells(rec, includeCenterInOther)
         });
       });
 
@@ -568,13 +563,13 @@
     }
 
     if (groupedData.abancay.length > 0) {
-      sheets.push(buildSingleGroupSheet('H.II Abancay', 'H.II ABANCAY', 3, groupedData.abancay, false));
+      sheets.push(buildSingleGroupSheet('H.II Abancay', 'H.II ABANCAY', groupedData.abancay, false));
     }
     if (groupedData.andahuaylas.length > 0) {
-      sheets.push(buildSingleGroupSheet('H.I Andahuaylas', 'H.I ANDAHUAYLAS', 4, groupedData.andahuaylas, false));
+      sheets.push(buildSingleGroupSheet('H.I Andahuaylas', 'H.I ANDAHUAYLAS', groupedData.andahuaylas, false));
     }
     if (groupedData.otros.length > 0) {
-      sheets.push(buildSingleGroupSheet('Otros Centros', 'OTROS CENTROS ASISTENCIALES', 5, groupedData.otros, true));
+      sheets.push(buildSingleGroupSheet('Otros Centros', 'OTROS CENTROS ASISTENCIALES', groupedData.otros, true));
     }
 
     return generateWorkbookBytes(sheets);

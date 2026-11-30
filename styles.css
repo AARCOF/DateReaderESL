@@ -710,12 +710,12 @@ body {
   vertical-align: middle;
 }
 
-.data-table tbody tr:nth-child(even) {
-  background: #fafcff;
+.data-table tbody tr {
+  background: #ffffff;
 }
 
 .data-table tbody tr:hover {
-  background: #f0f7ff;
+  background: #f8fafc;
 }
 
 .col-mono {
