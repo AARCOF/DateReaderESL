@@ -172,7 +172,10 @@ module.exports = async function handler(req, res) {
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const cleanDni = String(body.dni || '').replace(/\D/g, '').trim();
   const explicitProvider = process.env.DNI_API_PROVIDER || (body.provider && body.provider !== 'auto' ? body.provider : '');
-  const rawToken = String(body.token || process.env.DNI_API_TOKEN || '').trim();
+  const rawToken = String(body.token || process.env.DNI_API_TOKEN || '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
   const cleanToken = rawToken.replace(/^Bearer\s+/i, '').trim();
   const customUrl = String(body.customUrl || process.env.DNI_API_CUSTOM_URL || '').trim();
 
@@ -204,7 +207,7 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  let lastResult = null;
+  const attempts = [];
   for (const prov of candidates) {
     try {
       const result = await callSingleProvider(prov, cleanDni, cleanToken, customUrl);
@@ -212,17 +215,21 @@ module.exports = async function handler(req, res) {
         cachedWorkingProvider = prov;
         return res.status(200).json(result);
       }
-      // Si el proveedor autentica bien y dice explícitamente "DNI no encontrado" (404 JSON válido), no gastar en otros
       if (result.notFound) {
         cachedWorkingProvider = prov;
         return res.status(404).json(result);
       }
-      lastResult = result;
+      attempts.push({ provider: prov, status: result.status, error: result.error });
     } catch (err) {
-      lastResult = { ok: false, status: 502, error: err.message };
+      attempts.push({ provider: prov, status: 502, error: err.message });
     }
   }
 
-  const finalStatus = (lastResult && lastResult.status) || 502;
-  return res.status(finalStatus).json(lastResult || { ok: false, status: 502, error: 'No se pudo consultar el proveedor de DNI.' });
+  const primary = attempts[0] || { status: 502, error: 'No se pudo consultar el proveedor de DNI.' };
+  return res.status(primary.status || 502).json({
+    ok: false,
+    status: primary.status || 502,
+    error: primary.error,
+    attempts
+  });
 };
