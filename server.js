@@ -252,17 +252,72 @@ const server = http.createServer(async (req, res) => {
         customUrl: '',
         autoLookupOnUpload: true
       });
-      return sendJson(res, 200, { ok: true, mode: 'local', doctors, config });
+      return sendJson(res, 200, {
+        ok: true,
+        mode: 'local',
+        sharedStore: true,
+        hasServerToken: Boolean((process.env.DNI_API_TOKEN && process.env.DNI_API_TOKEN.trim()) || config.token),
+        doctors,
+        config
+      });
+    }
+
+    if (pathname === '/api/doctors' && req.method === 'GET') {
+      const doctors = readJsonSafe(DOCTORS_FILE, []);
+      return sendJson(res, 200, { ok: true, sharedStore: true, doctors });
     }
 
     if (pathname === '/api/doctors' && req.method === 'POST') {
       const raw = await collectRequestBody(req);
       const parsed = JSON.parse(raw || '{}');
-      if (!Array.isArray(parsed.doctors)) {
-        return sendJson(res, 400, { ok: false, error: 'Se esperaba un arreglo doctors.' });
+      const action = String(parsed.action || 'replace');
+      const current = readJsonSafe(DOCTORS_FILE, []);
+
+      function cleanDoc(d) {
+        if (!d || typeof d !== 'object' || !d.nombreCompleto) return null;
+        return {
+          id: String(d.id || ('doc_' + Date.now().toString(36))),
+          nombreCompleto: formatDoctorShortName(d.nombreCompleto),
+          patronTxt: String(d.patronTxt || '').replace(/\s+/g, ' ').trim().toUpperCase(),
+          dniMedico: String(d.dniMedico || '').replace(/\D/g, '').trim(),
+          manualOverride: Boolean(d.manualOverride)
+        };
       }
-      writeJsonSafe(DOCTORS_FILE, parsed.doctors);
-      return sendJson(res, 200, { ok: true, count: parsed.doctors.length });
+
+      let updated = Array.isArray(current) ? current.map(cleanDoc).filter(Boolean) : [];
+
+      if (action === 'upsert' && parsed.doctor) {
+        const doc = cleanDoc(parsed.doctor);
+        if (doc) {
+          const idx = updated.findIndex(x =>
+            x.id === doc.id ||
+            (doc.patronTxt && x.patronTxt === doc.patronTxt) ||
+            x.nombreCompleto === doc.nombreCompleto ||
+            (doc.dniMedico && x.dniMedico === doc.dniMedico)
+          );
+          if (idx !== -1) updated[idx] = { ...updated[idx], ...doc };
+          else updated.unshift(doc);
+        }
+      } else if (action === 'sync' && Array.isArray(parsed.doctors)) {
+        for (const item of parsed.doctors) {
+          const doc = cleanDoc(item);
+          if (!doc) continue;
+          const exists = updated.some(x =>
+            x.nombreCompleto === doc.nombreCompleto ||
+            (doc.dniMedico && x.dniMedico === doc.dniMedico)
+          );
+          if (!exists) updated.push(doc);
+        }
+      } else if (action === 'delete' && parsed.id) {
+        updated = updated.filter(x => x.id !== String(parsed.id));
+      } else if (Array.isArray(parsed.doctors)) {
+        updated = parsed.doctors.map(cleanDoc).filter(Boolean);
+      } else {
+        return sendJson(res, 400, { ok: false, error: 'Operación inválida en /api/doctors.' });
+      }
+
+      writeJsonSafe(DOCTORS_FILE, updated);
+      return sendJson(res, 200, { ok: true, sharedStore: true, count: updated.length, doctors: updated });
     }
 
     if (pathname === '/api/config' && req.method === 'POST') {

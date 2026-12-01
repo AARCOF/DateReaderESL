@@ -518,6 +518,7 @@
     ocrMismatchedDnis: new Set(),
     serverConnected: false,
     serverMode: 'none',
+    sharedStoreActive: false,
     hasServerToken: false,
     autoLookupRunning: false,
     cancelAutoLookup: false,
@@ -582,19 +583,54 @@
     }
   }
 
-  function saveDoctorsToStorage() {
+  function saveDoctorsLocalCacheOnly() {
     try {
-      localStorage.setItem(STORAGE_DOCTORS_KEY, JSON.stringify(state.doctors));
+      // Solo se guarda el directorio de médicos (jamás TXT ni pacientes)
+      const onlyDoctors = state.doctors.map(d => ({
+        id: d.id,
+        nombreCompleto: d.nombreCompleto,
+        patronTxt: d.patronTxt || '',
+        dniMedico: d.dniMedico || '',
+        manualOverride: Boolean(d.manualOverride)
+      }));
+      localStorage.setItem(STORAGE_DOCTORS_KEY, JSON.stringify(onlyDoctors));
     } catch (_) {
       // Ignorar errores de cuota
     }
-    if (state.serverConnected && state.serverMode === 'local') {
-      fetch('/api/doctors', {
+  }
+
+  async function syncDoctorMutationToServer(payload) {
+    if (!state.serverConnected || !state.sharedStoreActive) return;
+    try {
+      const res = await fetch('/api/doctors', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ doctors: state.doctors })
-      }).catch(() => {});
-    }
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.ok && Array.isArray(data.doctors)) {
+        const { cleaned } = sanitizeSavedDoctors(data.doctors);
+        state.doctors = cleaned;
+        saveDoctorsLocalCacheOnly();
+        refreshAll();
+      }
+    } catch (_) {}
+  }
+
+  async function pullLatestSharedDoctors() {
+    if (!state.serverConnected || !state.sharedStoreActive) return;
+    try {
+      const res = await fetch('/api/doctors', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.ok && Array.isArray(data.doctors)) {
+        const { cleaned } = sanitizeSavedDoctors(data.doctors);
+        state.doctors = cleaned;
+        saveDoctorsLocalCacheOnly();
+        refreshAll();
+      }
+    } catch (_) {}
   }
 
   function saveApiConfig() {
@@ -612,7 +648,7 @@
 
   async function initServerConnection() {
     if (!location.protocol.startsWith('http')) {
-      updateServerPill('none');
+      updateServerPill('none', false);
       return;
     }
     try {
@@ -622,22 +658,26 @@
       if (data && data.ok) {
         state.serverConnected = true;
         state.serverMode = data.mode || 'local';
+        state.sharedStoreActive = Boolean(data.sharedStore || state.serverMode === 'local');
         state.hasServerToken = Boolean(data.hasServerToken);
-        updateServerPill(state.serverMode);
+        updateServerPill(state.serverMode, state.sharedStoreActive);
 
-        // Fusionar médicos de medicos.json (cuando corre en modo servidor local)
-        if (Array.isArray(data.doctors)) {
+        if (state.sharedStoreActive && Array.isArray(data.doctors)) {
           const { cleaned: serverDocs } = sanitizeSavedDoctors(data.doctors);
-          const merged = [...serverDocs];
-          for (const localDoc of state.doctors) {
-            const exists = merged.some(d =>
+          const localOnly = state.doctors.filter(localDoc =>
+            !serverDocs.some(d =>
               (localDoc.dniMedico && d.dniMedico === localDoc.dniMedico) ||
               normalizeForCompare(d.nombreCompleto) === normalizeForCompare(localDoc.nombreCompleto)
-            );
-            if (!exists) merged.push(localDoc);
+            )
+          );
+
+          state.doctors = [...serverDocs, ...localOnly];
+          saveDoctorsLocalCacheOnly();
+
+          // Si esta computadora tenía médicos guardados localmente que aún no estaban en la nube, subirlos una vez
+          if (localOnly.length > 0) {
+            await syncDoctorMutationToServer({ action: 'sync', doctors: localOnly });
           }
-          state.doctors = merged;
-          saveDoctorsToStorage();
         }
 
         if (data.config) {
@@ -657,25 +697,30 @@
     } catch (_) {
       state.serverConnected = false;
       state.serverMode = 'none';
-      updateServerPill('none');
+      state.sharedStoreActive = false;
+      updateServerPill('none', false);
     }
   }
 
-  function updateServerPill(mode) {
+  function updateServerPill(mode, sharedStore) {
     const pill = document.getElementById('serverStatusPill');
     if (!pill) return;
-    if (mode === 'cloud') {
-      pill.textContent = '● Conectado en la nube (API DNI lista)';
+    if (mode === 'cloud' && sharedStore) {
+      pill.textContent = '● Médicos sincronizados entre PCs';
       pill.classList.add('connected');
-      pill.title = 'Proxy serverless activo en Vercel para consultas de DNI sin bloqueos CORS';
+      pill.title = 'El directorio de médicos se comparte en todas las computadoras (los TXT y pacientes nunca se guardan)';
+    } else if (mode === 'cloud') {
+      pill.textContent = '● Nube activa (conecta Storage en Vercel para compartir médicos)';
+      pill.classList.remove('connected');
+      pill.title = 'Agrega Upstash Redis en la pestaña Storage de Vercel para compartir la lista de médicos entre PCs';
     } else if (mode === 'local') {
       pill.textContent = '● Servidor local activo (medicos.json)';
       pill.classList.add('connected');
-      pill.title = 'Conectado a server.js: sin bloqueos CORS y guardando en medicos.json';
+      pill.title = 'Conectado a server.js: guardando médicos en medicos.json';
     } else {
-      pill.textContent = 'Modo estático (guardado en navegador)';
+      pill.textContent = 'Modo navegador local';
       pill.classList.remove('connected');
-      pill.title = 'Datos guardados en el navegador local';
+      pill.title = 'Médicos guardados únicamente en este navegador';
     }
   }
 
@@ -922,6 +967,8 @@
     // no atar a un DNI ajeno si fuera a causar conflicto, o marcar manualOverride para respetar el nombre elegido
     if (!fullClean) return false;
 
+    let targetDoc = null;
+
     if (id) {
       const idx = state.doctors.findIndex(d => d.id === id);
       if (idx !== -1) {
@@ -932,6 +979,7 @@
           dniMedico: dniClean,
           manualOverride: Boolean(manualOverride)
         };
+        targetDoc = state.doctors[idx];
       }
     } else {
       // Evitar duplicados si ya existe el mismo patrón TXT o mismo nombre (o mismo DNI compatible)
@@ -948,19 +996,24 @@
           dniMedico: dniClean || state.doctors[existingIdx].dniMedico,
           manualOverride: Boolean(manualOverride || state.doctors[existingIdx].manualOverride)
         };
+        targetDoc = state.doctors[existingIdx];
       } else {
-        state.doctors.unshift({
+        targetDoc = {
           id: uid(),
           nombreCompleto: fullClean,
           patronTxt: patClean,
           dniMedico: dniClean,
           manualOverride: Boolean(manualOverride)
-        });
+        };
+        state.doctors.unshift(targetDoc);
       }
     }
 
-    saveDoctorsToStorage();
+    saveDoctorsLocalCacheOnly();
     refreshAll();
+    if (targetDoc) {
+      syncDoctorMutationToServer({ action: 'upsert', doctor: targetDoc });
+    }
     return true;
   }
 
@@ -969,25 +1022,42 @@
     if (state.editingDoctorId === id) {
       resetDoctorForm();
     }
-    saveDoctorsToStorage();
+    saveDoctorsLocalCacheOnly();
     refreshAll();
+    syncDoctorMutationToServer({ action: 'delete', id });
     showToast('Médico eliminado del directorio.');
   }
 
-  function loadTxtIntoApp(text, sourceLabel, options = {}) {
+  async function loadTxtIntoApp(text, sourceLabel, options = {}) {
+    // Sincronizar primero médicos recientes desde la nube para no consultar DNIs ya guardados en otra PC
+    if (state.serverConnected && state.sharedStoreActive) {
+      await pullLatestSharedDoctors();
+    }
+
     const { records, ignoredLines } = parseTxtContent(text);
+    // Los registros de citas viven únicamente en variables temporales de la pestaña actual (jamás se persisten)
     state.rawRecords = records;
     state.ignoredLines = ignoredLines;
     state.fileName = sourceLabel || 'citas.txt';
     refreshAll();
     if (records.length > 0) {
-      showToast(`Se cargaron ${records.length} citas correctamente.`);
+      showToast(`Se cargaron ${records.length} citas temporalmente (no se almacenan).`);
       if (!options.skipAutoLookup && state.apiConfig.autoLookupOnUpload && hasConfiguredApi()) {
         runAutoLookupForMissingDoctors({ silentIfNone: true });
       }
     } else {
       showToast('No se encontraron líneas con el formato de citas esperado.');
     }
+  }
+
+  function clearLoadedAppointments() {
+    state.rawRecords = [];
+    state.ignoredLines = [];
+    state.fileName = '';
+    const pasteArea = document.getElementById('pasteTextarea');
+    if (pasteArea) pasteArea.value = '';
+    refreshAll();
+    showToast('Citas limpiadas de la pantalla.');
   }
 
   function readFileSmartEncoding(file) {
@@ -1080,9 +1150,11 @@
 
     const btnExport = document.getElementById('btnExportExcel');
     const btnCopy = document.getElementById('btnCopyTable');
+    const btnClear = document.getElementById('btnClearTxt');
     const hasData = state.rawRecords.length > 0;
     btnExport.disabled = !hasData;
     btnCopy.disabled = !hasData;
+    if (btnClear) btnClear.style.display = hasData ? 'inline-flex' : 'none';
 
     const fileLabel = document.getElementById('loadedFileLabel');
     fileLabel.textContent = state.fileName
@@ -1406,10 +1478,17 @@
     document.getElementById('btnClosePaste').addEventListener('click', () => pasteModal.classList.add('hidden'));
     document.getElementById('btnCancelPaste').addEventListener('click', () => pasteModal.classList.add('hidden'));
     document.getElementById('btnProcessPaste').addEventListener('click', () => {
-      const txt = document.getElementById('pasteTextarea').value;
+      const pasteArea = document.getElementById('pasteTextarea');
+      const txt = pasteArea.value;
+      pasteArea.value = '';
       pasteModal.classList.add('hidden');
       loadTxtIntoApp(txt, 'texto_pegado.txt');
     });
+
+    const clearBtn = document.getElementById('btnClearTxt');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', clearLoadedAppointments);
+    }
 
     // Botones alerta médicos sin completar
     document.getElementById('btnGoCompleteDoctors').addEventListener('click', () => {
