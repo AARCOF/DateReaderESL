@@ -109,6 +109,11 @@ async function callSingleProvider(providerName, cleanDni, cleanToken, customUrl)
         headers
       });
     }
+  } else if (providerName === 'apisperu') {
+    response = await fetch(
+      `https://dniruc.apisperu.com/api/v1/dni/${cleanDni}?token=${encodeURIComponent(cleanToken)}`,
+      { method: 'GET', headers: { Accept: 'application/json' } }
+    );
   } else if (providerName === 'apisnet') {
     response = await fetch(`https://api.apis.net.pe/v2/reniec/dni?numero=${cleanDni}`, {
       method: 'GET',
@@ -209,8 +214,8 @@ export default async function handler(req) {
     candidates = [explicitProvider];
   } else {
     const defaults = cleanToken.startsWith('apis-token-')
-      ? ['apisnet', 'decolecta', 'apiperu', 'factiliza']
-      : ['decolecta', 'apisnet', 'apiperu', 'factiliza'];
+      ? ['apisnet', 'apisperu', 'apiperu', 'decolecta', 'factiliza']
+      : ['apisperu', 'apiperu', 'decolecta', 'apisnet', 'factiliza'];
     if (cachedWorkingProvider && defaults.includes(cachedWorkingProvider)) {
       candidates = [cachedWorkingProvider, ...defaults.filter(p => p !== cachedWorkingProvider)];
     } else {
