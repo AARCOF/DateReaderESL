@@ -1,9 +1,12 @@
 /**
- * Endpoint serverless para Vercel (POST /api/lookup-dni).
- * Consulta APIs gratuitas de DNI (Decolecta, ApiPeru, Factiliza o URL personalizada)
- * desde la región Sudamérica (gru1), con cabeceras compatibles con WAF/Cloudflare y
- * autodetección de proveedor si DNI_API_PROVIDER no fue especificado.
+ * Endpoint Edge para Vercel (POST /api/lookup-dni).
+ * Se ejecuta en Vercel Edge Runtime (fuera de IPs AWS Lambda bloqueadas por WAFs)
+ * para consultar APIs gratuitas de DNI (Decolecta, Apis.net.pe, ApiPeru, Factiliza).
  */
+export const config = {
+  runtime: 'edge'
+};
+
 const SURNAME_CONNECTORS = new Set([
   'DE', 'DEL', 'LA', 'LAS', 'LOS', 'SAN', 'SANTA', 'MC', 'MAC', 'VAN', 'VON', 'DA', 'DI'
 ]);
@@ -69,10 +72,19 @@ function extractFullNameFromApiJson(payload) {
   return null;
 }
 
+function jsonResponse(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    }
+  });
+}
+
 async function callSingleProvider(providerName, cleanDni, cleanToken, customUrl) {
   const headers = {
-    Accept: 'application/json',
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+    Accept: 'application/json'
   };
   if (cleanToken) {
     headers.Authorization = `Bearer ${cleanToken}`;
@@ -106,7 +118,6 @@ async function callSingleProvider(providerName, cleanDni, cleanToken, customUrl)
     const targetUrl = customUrl.replace(/\{dni\}/g, encodeURIComponent(cleanDni));
     response = await fetch(targetUrl, { method: 'GET', headers });
   } else {
-    // decolecta
     response = await fetch(`https://api.decolecta.com/v1/reniec/dni?numero=${cleanDni}`, {
       method: 'GET',
       headers
@@ -162,14 +173,16 @@ async function callSingleProvider(providerName, cleanDni, cleanToken, customUrl)
   };
 }
 
-module.exports = async function handler(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
-
+export default async function handler(req) {
   if (req.method !== 'POST') {
-    return res.status(405).json({ ok: false, error: 'Método no permitido. Usa POST.' });
+    return jsonResponse({ ok: false, error: 'Método no permitido. Usa POST.' }, 405);
   }
 
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (_) {}
+
   const cleanDni = String(body.dni || '').replace(/\D/g, '').trim();
   const explicitProvider = process.env.DNI_API_PROVIDER || (body.provider && body.provider !== 'auto' ? body.provider : '');
   const rawToken = String(body.token || process.env.DNI_API_TOKEN || '')
@@ -180,23 +193,21 @@ module.exports = async function handler(req, res) {
   const customUrl = String(body.customUrl || process.env.DNI_API_CUSTOM_URL || '').trim();
 
   if (!/^\d{8}$/.test(cleanDni)) {
-    return res.status(400).json({ ok: false, status: 400, error: `El DNI "${body.dni || ''}" no tiene 8 dígitos válidos.` });
+    return jsonResponse({ ok: false, status: 400, error: `El DNI "${body.dni || ''}" no tiene 8 dígitos válidos.` }, 400);
   }
   if (!cleanToken && explicitProvider !== 'custom') {
-    return res.status(400).json({ ok: false, status: 400, error: 'Falta configurar DNI_API_TOKEN en Vercel.' });
+    return jsonResponse({ ok: false, status: 400, error: 'Falta configurar DNI_API_TOKEN en Vercel.' }, 400);
   }
 
-  // Orden inteligente de proveedores si no se fijó DNI_API_PROVIDER explícitamente
   let candidates = [];
   if (explicitProvider === 'custom') {
     if (!customUrl || !customUrl.includes('{dni}')) {
-      return res.status(400).json({ ok: false, status: 400, error: 'La URL personalizada debe incluir {dni}.' });
+      return jsonResponse({ ok: false, status: 400, error: 'La URL personalizada debe incluir {dni}.' }, 400);
     }
     candidates = ['custom'];
   } else if (explicitProvider && explicitProvider !== 'decolecta') {
     candidates = [explicitProvider];
   } else {
-    // Probar primero el proveedor que ya funcionó o todos en orden (decolecta -> apisnet -> apiperu -> factiliza)
     const defaults = cleanToken.startsWith('apis-token-')
       ? ['apisnet', 'decolecta', 'apiperu', 'factiliza']
       : ['decolecta', 'apisnet', 'apiperu', 'factiliza'];
@@ -213,11 +224,11 @@ module.exports = async function handler(req, res) {
       const result = await callSingleProvider(prov, cleanDni, cleanToken, customUrl);
       if (result.ok) {
         cachedWorkingProvider = prov;
-        return res.status(200).json(result);
+        return jsonResponse(result, 200);
       }
       if (result.notFound) {
         cachedWorkingProvider = prov;
-        return res.status(404).json(result);
+        return jsonResponse(result, 404);
       }
       attempts.push({ provider: prov, status: result.status, error: result.error });
     } catch (err) {
@@ -226,10 +237,10 @@ module.exports = async function handler(req, res) {
   }
 
   const primary = attempts[0] || { status: 502, error: 'No se pudo consultar el proveedor de DNI.' };
-  return res.status(primary.status || 502).json({
+  return jsonResponse({
     ok: false,
     status: primary.status || 502,
     error: primary.error,
     attempts
-  });
-};
+  }, primary.status || 502);
+}
