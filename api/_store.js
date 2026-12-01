@@ -1,20 +1,38 @@
 /**
- * Almacenamiento compartido atómico en la nube para Vercel (cero dependencias npm).
- * Compatible automáticamente con CUALQUIERA de las bases Redis gratuitas de Vercel Storage:
- *   1. Upstash Redis / Vercel KV vía HTTP REST (KV_REST_API_URL, UPSTASH_REDIS_REST_URL o con prefijo personalizado).
- *   2. Redis estándar TCP/TLS (REDIS_URL = redis://... o rediss://...).
+ * Almacenamiento global compartido para Vercel.
+ * Soporta automáticamente:
+ *   1. Vercel Blob nativo (`BLOB_READ_WRITE_TOKEN` — opción "Blob" directa en Create Database de Vercel, tanto Private como Public).
+ *   2. Upstash Redis / Vercel KV vía HTTP REST (`KV_REST_API_URL` / `UPSTASH_REDIS_REST_URL`).
+ *   3. Redis estándar TCP/TLS (`REDIS_URL`).
  *
- * Usa un Hash atómico de Redis (HSET / HDEL / HGETALL) para que múltiples usuarios o consultas
- * simultáneas jamás se sobrescriban entre sí.
- * Solo almacena el directorio de médicos (nunca archivos TXT ni datos de pacientes).
+ * Solo almacena el directorio de médicos (jamás archivos TXT ni datos de pacientes).
  */
 const net = require('net');
 const tls = require('tls');
 
 const REDIS_HASH_KEY = 'essalud_medicos_hash_v1';
+const BLOB_DOCTORS_PATH = 'directorio/medicos.json';
 
 function detectStoreConfig() {
-  // 1. Buscar variables HTTP REST (Upstash / Vercel KV, incluso con prefijos personalizados en Vercel)
+  // 1. Vercel Blob nativo (BLOB_READ_WRITE_TOKEN o con prefijo personalizado)
+  let blobToken = process.env.BLOB_READ_WRITE_TOKEN || '';
+  if (!blobToken) {
+    for (const key of Object.keys(process.env)) {
+      if (key.endsWith('_READ_WRITE_TOKEN') && String(process.env[key] || '').startsWith('vercel_blob_rw_')) {
+        blobToken = process.env[key];
+        break;
+      }
+    }
+  }
+  if (blobToken && String(blobToken).trim()) {
+    return {
+      configured: true,
+      kind: 'blob',
+      token: String(blobToken).trim()
+    };
+  }
+
+  // 2. Upstash Redis / Vercel KV vía HTTP REST
   let restUrl = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
   let restToken = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
 
@@ -45,7 +63,7 @@ function detectStoreConfig() {
     };
   }
 
-  // 2. Buscar variable TCP/TLS estándar REDIS_URL (redis:// o rediss://)
+  // 3. Redis estándar TCP/TLS (REDIS_URL = redis:// o rediss://)
   let tcpUrl = process.env.REDIS_URL || '';
   if (!tcpUrl) {
     for (const key of Object.keys(process.env)) {
@@ -90,7 +108,85 @@ function sanitizeDoctorEntry(d) {
   };
 }
 
-// Cliente RESP mínimo para REDIS_URL (redis:// y rediss://) usando net/tls nativos de Node.js
+// ============================================================================
+// MOTOR VERCEL BLOB NATIVO (soporta Private y Public Blob Stores sin caché CDN)
+// ============================================================================
+let cachedBlobAccessMode = null; // 'private' | 'public'
+
+async function streamToString(readableStream) {
+  const reader = readableStream.getReader();
+  const chunks = [];
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function readDoctorsFromBlob(token) {
+  const { get } = require('@vercel/blob');
+  const modes = cachedBlobAccessMode
+    ? [cachedBlobAccessMode, cachedBlobAccessMode === 'private' ? 'public' : 'private']
+    : ['private', 'public'];
+
+  for (const mode of modes) {
+    try {
+      const res = await get(BLOB_DOCTORS_PATH, {
+        access: mode,
+        useCache: false,
+        token
+      });
+      cachedBlobAccessMode = mode;
+      if (!res || !res.stream) return [];
+      const rawText = await streamToString(res.stream);
+      const parsed = JSON.parse(rawText);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map(sanitizeDoctorEntry).filter(Boolean);
+    } catch (err) {
+      const msg = String((err && err.message) || '');
+      // Si el archivo aún no existe (404 / NotFound), devolver lista vacía
+      if (/not\s*found|404/i.test(msg) || (err && err.name === 'BlobNotFoundError')) {
+        return [];
+      }
+      // Si falló por modo de acceso (private vs public), probar el siguiente modo
+    }
+  }
+  return [];
+}
+
+async function writeDoctorsToBlob(token, doctorsArray) {
+  const { put } = require('@vercel/blob');
+  const cleanList = doctorsArray.map(sanitizeDoctorEntry).filter(Boolean);
+  const body = JSON.stringify(cleanList, null, 2);
+
+  const modes = cachedBlobAccessMode
+    ? [cachedBlobAccessMode, cachedBlobAccessMode === 'private' ? 'public' : 'private']
+    : ['private', 'public'];
+
+  let lastErr = null;
+  for (const mode of modes) {
+    try {
+      await put(BLOB_DOCTORS_PATH, body, {
+        access: mode,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        contentType: 'application/json',
+        cacheControlMaxAge: 0,
+        token
+      });
+      cachedBlobAccessMode = mode;
+      return cleanList;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('No se pudo escribir en Vercel Blob.');
+}
+
+// ============================================================================
+// MOTOR REDIS (Upstash REST + Redis TCP estándar)
+// ============================================================================
 function encodeRespCommand(args) {
   let out = `*${args.length}\r\n`;
   for (const arg of args) {
@@ -108,23 +204,16 @@ function parseRespReply(buffer, offset = 0) {
   if (lineEnd === -1) return null;
   const header = buffer.slice(offset + 1, lineEnd).toString('utf8');
 
-  if (prefix === '+') {
-    return { value: header, nextOffset: lineEnd + 2 };
-  }
-  if (prefix === '-') {
-    throw new Error(`Redis error: ${header}`);
-  }
-  if (prefix === ':') {
-    return { value: Number(header), nextOffset: lineEnd + 2 };
-  }
+  if (prefix === '+') return { value: header, nextOffset: lineEnd + 2 };
+  if (prefix === '-') throw new Error(`Redis error: ${header}`);
+  if (prefix === ':') return { value: Number(header), nextOffset: lineEnd + 2 };
   if (prefix === '$') {
     const len = Number(header);
     if (len === -1) return { value: null, nextOffset: lineEnd + 2 };
     const start = lineEnd + 2;
     const end = start + len;
     if (buffer.length < end + 2) return null;
-    const val = buffer.slice(start, end).toString('utf8');
-    return { value: val, nextOffset: end + 2 };
+    return { value: buffer.slice(start, end).toString('utf8'), nextOffset: end + 2 };
   }
   if (prefix === '*') {
     const count = Number(header);
@@ -153,16 +242,11 @@ function executeTcpRedisCommands(redisUrlStr, commandsList) {
 
     const fullQueue = [];
     if (password) {
-      if (username && username !== 'default') {
-        fullQueue.push(['AUTH', username, password]);
-      } else {
-        fullQueue.push(['AUTH', password]);
-      }
+      if (username && username !== 'default') fullQueue.push(['AUTH', username, password]);
+      else fullQueue.push(['AUTH', password]);
     }
     const authOffset = fullQueue.length;
-    for (const cmd of commandsList) {
-      fullQueue.push(cmd);
-    }
+    for (const cmd of commandsList) fullQueue.push(cmd);
 
     const socket = isTls
       ? tls.connect({ host, port, servername: host })
@@ -173,14 +257,11 @@ function executeTcpRedisCommands(redisUrlStr, commandsList) {
     const replies = [];
 
     socket.on('connect', () => {
-      if (!isTls) {
-        for (const cmd of fullQueue) socket.write(encodeRespCommand(cmd));
-      }
+      if (!isTls) for (const cmd of fullQueue) socket.write(encodeRespCommand(cmd));
     });
     socket.on('secureConnect', () => {
       for (const cmd of fullQueue) socket.write(encodeRespCommand(cmd));
     });
-
     socket.on('data', chunk => {
       recvBuf = Buffer.concat([recvBuf, chunk]);
       try {
@@ -199,23 +280,15 @@ function executeTcpRedisCommands(redisUrlStr, commandsList) {
         reject(err);
       }
     });
-
     socket.on('timeout', () => {
       socket.destroy();
       reject(new Error('Tiempo de espera agotado conectando a Redis.'));
     });
-    socket.on('error', err => {
-      reject(err);
-    });
+    socket.on('error', reject);
   });
 }
 
-async function runRedisCommand(cmdArray) {
-  const cfg = detectStoreConfig();
-  if (!cfg.configured) {
-    throw new Error('Base de datos compartida en Vercel Storage no configurada.');
-  }
-
+async function runRedisCommand(cfg, cmdArray) {
   if (cfg.kind === 'rest') {
     const res = await fetch(cfg.url, {
       method: 'POST',
@@ -237,104 +310,126 @@ async function runRedisCommand(cmdArray) {
   return reply;
 }
 
+// ============================================================================
+// OPERACIONES PÚBLICAS UNIFICADAS (BLOB O REDIS)
+// ============================================================================
 async function readSharedDoctors() {
   const cfg = detectStoreConfig();
   if (!cfg.configured) return [];
 
-  const rawHash = await runRedisCommand(['HGETALL', REDIS_HASH_KEY]);
+  if (cfg.kind === 'blob') {
+    const docs = await readDoctorsFromBlob(cfg.token);
+    docs.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return docs;
+  }
+
+  const rawHash = await runRedisCommand(cfg, ['HGETALL', REDIS_HASH_KEY]);
   if (!rawHash) return [];
 
   const doctors = [];
-
   if (Array.isArray(rawHash)) {
-    // Formato RESP estándar: [field1, val1, field2, val2, ...]
     for (let i = 0; i + 1 < rawHash.length; i += 2) {
       try {
-        const parsed = JSON.parse(rawHash[i + 1]);
-        const clean = sanitizeDoctorEntry(parsed);
+        const clean = sanitizeDoctorEntry(JSON.parse(rawHash[i + 1]));
         if (clean) doctors.push(clean);
       } catch (_) {}
     }
   } else if (typeof rawHash === 'object') {
     for (const val of Object.values(rawHash)) {
       try {
-        const parsed = typeof val === 'string' ? JSON.parse(val) : val;
-        const clean = sanitizeDoctorEntry(parsed);
+        const clean = sanitizeDoctorEntry(typeof val === 'string' ? JSON.parse(val) : val);
         if (clean) doctors.push(clean);
       } catch (_) {}
     }
   }
-
   doctors.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   return doctors;
 }
 
-async function upsertSharedDoctor(rawDoc) {
-  const incoming = sanitizeDoctorEntry(rawDoc);
-  if (!incoming) return readSharedDoctors();
-
-  const existingList = await readSharedDoctors();
-  const match = existingList.find(d =>
+function mergeSingleIntoArray(existingList, incoming) {
+  const list = [...existingList];
+  const idx = list.findIndex(d =>
     d.id === incoming.id ||
     (incoming.patronTxt && d.patronTxt && normalizeStr(d.patronTxt) === normalizeStr(incoming.patronTxt)) ||
     normalizeStr(d.nombreCompleto) === normalizeStr(incoming.nombreCompleto) ||
     (incoming.dniMedico && d.dniMedico === incoming.dniMedico)
   );
 
-  const finalDoc = match
+  const finalDoc = idx !== -1
     ? {
-        id: match.id,
+        id: list[idx].id,
         nombreCompleto: incoming.nombreCompleto,
-        patronTxt: incoming.patronTxt || match.patronTxt,
-        dniMedico: incoming.dniMedico || match.dniMedico,
-        manualOverride: Boolean(incoming.manualOverride || match.manualOverride),
+        patronTxt: incoming.patronTxt || list[idx].patronTxt,
+        dniMedico: incoming.dniMedico || list[idx].dniMedico,
+        manualOverride: Boolean(incoming.manualOverride || list[idx].manualOverride),
         updatedAt: Date.now()
       }
     : { ...incoming, updatedAt: Date.now() };
 
-  await runRedisCommand(['HSET', REDIS_HASH_KEY, finalDoc.id, JSON.stringify(finalDoc)]);
+  if (idx !== -1) list[idx] = finalDoc;
+  else list.unshift(finalDoc);
+
+  return { list, finalDoc };
+}
+
+async function upsertSharedDoctor(rawDoc) {
+  const cfg = detectStoreConfig();
+  const incoming = sanitizeDoctorEntry(rawDoc);
+  if (!incoming) return readSharedDoctors();
+
+  const existingList = await readSharedDoctors();
+  const { list, finalDoc } = mergeSingleIntoArray(existingList, incoming);
+
+  if (cfg.kind === 'blob') {
+    const saved = await writeDoctorsToBlob(cfg.token, list);
+    saved.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return saved;
+  }
+
+  await runRedisCommand(cfg, ['HSET', REDIS_HASH_KEY, finalDoc.id, JSON.stringify(finalDoc)]);
   return readSharedDoctors();
 }
 
 async function upsertManySharedDoctors(docsArray) {
+  const cfg = detectStoreConfig();
   if (!Array.isArray(docsArray) || docsArray.length === 0) {
     return readSharedDoctors();
   }
-  const existingList = await readSharedDoctors();
+
+  let currentList = await readSharedDoctors();
   const hsetArgs = ['HSET', REDIS_HASH_KEY];
 
   for (const raw of docsArray) {
     const incoming = sanitizeDoctorEntry(raw);
     if (!incoming) continue;
-    const match = existingList.find(d =>
-      d.id === incoming.id ||
-      (incoming.patronTxt && d.patronTxt && normalizeStr(d.patronTxt) === normalizeStr(incoming.patronTxt)) ||
-      normalizeStr(d.nombreCompleto) === normalizeStr(incoming.nombreCompleto) ||
-      (incoming.dniMedico && d.dniMedico === incoming.dniMedico)
-    );
-    const finalDoc = match
-      ? {
-          id: match.id,
-          nombreCompleto: incoming.nombreCompleto,
-          patronTxt: incoming.patronTxt || match.patronTxt,
-          dniMedico: incoming.dniMedico || match.dniMedico,
-          manualOverride: Boolean(incoming.manualOverride || match.manualOverride),
-          updatedAt: Date.now()
-        }
-      : { ...incoming, updatedAt: Date.now() };
-    hsetArgs.push(finalDoc.id, JSON.stringify(finalDoc));
+    const res = mergeSingleIntoArray(currentList, incoming);
+    currentList = res.list;
+    hsetArgs.push(res.finalDoc.id, JSON.stringify(res.finalDoc));
+  }
+
+  if (cfg.kind === 'blob') {
+    const saved = await writeDoctorsToBlob(cfg.token, currentList);
+    saved.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return saved;
   }
 
   if (hsetArgs.length > 2) {
-    await runRedisCommand(hsetArgs);
+    await runRedisCommand(cfg, hsetArgs);
   }
   return readSharedDoctors();
 }
 
 async function deleteSharedDoctor(id) {
-  if (id) {
-    await runRedisCommand(['HDEL', REDIS_HASH_KEY, String(id)]);
+  const cfg = detectStoreConfig();
+  if (!id) return readSharedDoctors();
+
+  if (cfg.kind === 'blob') {
+    const existingList = await readSharedDoctors();
+    const filtered = existingList.filter(d => d.id !== String(id));
+    return writeDoctorsToBlob(cfg.token, filtered);
   }
+
+  await runRedisCommand(cfg, ['HDEL', REDIS_HASH_KEY, String(id)]);
   return readSharedDoctors();
 }
 

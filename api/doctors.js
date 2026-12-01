@@ -19,7 +19,7 @@ module.exports = async function handler(req, res) {
     return res.status(503).json({
       ok: false,
       sharedStore: false,
-      error: 'Falta conectar una base Redis gratuita en la pestaña Storage de Vercel para guardar los médicos globalmente.'
+      error: 'Falta conectar "Blob" en la pestaña Storage de Vercel (y hacer Redeploy) para guardar los médicos globalmente.'
     });
   }
 
