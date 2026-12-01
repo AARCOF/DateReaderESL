@@ -823,9 +823,23 @@ body {
   align-items: start;
 }
 
+.doctors-sidebar-sticky {
+  position: sticky;
+  top: 5.25rem;
+  align-self: start;
+  max-height: calc(100vh - 6.25rem);
+  overflow-y: auto;
+}
+
 @media (max-width: 1024px) {
   .doctors-layout {
     grid-template-columns: 1fr;
+  }
+
+  .doctors-sidebar-sticky {
+    position: static;
+    max-height: none;
+    overflow-y: visible;
   }
 }
 
