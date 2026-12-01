@@ -13,29 +13,32 @@ const tls = require('tls');
 const REDIS_HASH_KEY = 'essalud_medicos_hash_v1';
 const BLOB_DOCTORS_PATH = 'directorio/medicos.json';
 
-function detectStoreConfig() {
-  // 1. Vercel Blob nativo (BLOB_READ_WRITE_TOKEN, cualquier *_READ_WRITE_TOKEN, o BLOB_STORE_ID con OIDC)
+function detectStoreConfig(req) {
+  // 1. Vercel Blob nativo (BLOB_READ_WRITE_TOKEN o BLOB_STORE_ID con OIDC vía x-vercel-oidc-token)
   let blobToken = process.env.BLOB_READ_WRITE_TOKEN || '';
   let blobStoreId = process.env.BLOB_STORE_ID || '';
+  const reqOidcToken = (req && req.headers && req.headers['x-vercel-oidc-token'])
+    ? String(req.headers['x-vercel-oidc-token']).trim()
+    : '';
 
-  if (!blobToken) {
+  if (!blobToken || !blobStoreId) {
     for (const key of Object.keys(process.env)) {
-      if (key.endsWith('READ_WRITE_TOKEN') && process.env[key]) {
+      if (!blobToken && key.endsWith('READ_WRITE_TOKEN') && process.env[key]) {
         blobToken = process.env[key];
-        break;
       }
-      if (!blobStoreId && key.endsWith('STORE_ID') && String(process.env[key] || '').startsWith('store_')) {
+      if (!blobStoreId && key.endsWith('STORE_ID') && process.env[key]) {
         blobStoreId = process.env[key];
       }
     }
   }
 
-  if ((blobToken && String(blobToken).trim()) || (blobStoreId && process.env.VERCEL_OIDC_TOKEN)) {
+  if ((blobToken && String(blobToken).trim()) || (blobStoreId && String(blobStoreId).trim())) {
     return {
       configured: true,
       kind: 'blob',
       token: blobToken ? String(blobToken).trim() : undefined,
-      storeId: blobStoreId ? String(blobStoreId).trim() : undefined
+      storeId: blobStoreId ? String(blobStoreId).trim() : undefined,
+      oidcToken: reqOidcToken || undefined
     };
   }
 
@@ -145,6 +148,7 @@ async function readDoctorsFromBlob(cfg) {
       };
       if (cfg.token) opts.token = cfg.token;
       if (cfg.storeId) opts.storeId = cfg.storeId;
+      if (cfg.oidcToken) opts.oidcToken = cfg.oidcToken;
 
       const res = await get(BLOB_DOCTORS_PATH, opts);
       cachedBlobAccessMode = mode;
@@ -184,6 +188,7 @@ async function writeDoctorsToBlob(cfg, doctorsArray) {
       };
       if (cfg.token) opts.token = cfg.token;
       if (cfg.storeId) opts.storeId = cfg.storeId;
+      if (cfg.oidcToken) opts.oidcToken = cfg.oidcToken;
 
       await put(BLOB_DOCTORS_PATH, body, opts);
       cachedBlobAccessMode = mode;
@@ -324,8 +329,8 @@ async function runRedisCommand(cfg, cmdArray) {
 // ============================================================================
 // OPERACIONES PÚBLICAS UNIFICADAS (BLOB O REDIS)
 // ============================================================================
-async function readSharedDoctors() {
-  const cfg = detectStoreConfig();
+async function readSharedDoctors(req) {
+  const cfg = detectStoreConfig(req);
   if (!cfg.configured) return [];
 
   if (cfg.kind === 'blob') {
@@ -383,12 +388,12 @@ function mergeSingleIntoArray(existingList, incoming) {
   return { list, finalDoc };
 }
 
-async function upsertSharedDoctor(rawDoc) {
-  const cfg = detectStoreConfig();
+async function upsertSharedDoctor(rawDoc, req) {
+  const cfg = detectStoreConfig(req);
   const incoming = sanitizeDoctorEntry(rawDoc);
-  if (!incoming) return readSharedDoctors();
+  if (!incoming) return readSharedDoctors(req);
 
-  const existingList = await readSharedDoctors();
+  const existingList = await readSharedDoctors(req);
   const { list, finalDoc } = mergeSingleIntoArray(existingList, incoming);
 
   if (cfg.kind === 'blob') {
@@ -398,16 +403,16 @@ async function upsertSharedDoctor(rawDoc) {
   }
 
   await runRedisCommand(cfg, ['HSET', REDIS_HASH_KEY, finalDoc.id, JSON.stringify(finalDoc)]);
-  return readSharedDoctors();
+  return readSharedDoctors(req);
 }
 
-async function upsertManySharedDoctors(docsArray) {
-  const cfg = detectStoreConfig();
+async function upsertManySharedDoctors(docsArray, req) {
+  const cfg = detectStoreConfig(req);
   if (!Array.isArray(docsArray) || docsArray.length === 0) {
-    return readSharedDoctors();
+    return readSharedDoctors(req);
   }
 
-  let currentList = await readSharedDoctors();
+  let currentList = await readSharedDoctors(req);
   const hsetArgs = ['HSET', REDIS_HASH_KEY];
 
   for (const raw of docsArray) {
@@ -427,21 +432,21 @@ async function upsertManySharedDoctors(docsArray) {
   if (hsetArgs.length > 2) {
     await runRedisCommand(cfg, hsetArgs);
   }
-  return readSharedDoctors();
+  return readSharedDoctors(req);
 }
 
-async function deleteSharedDoctor(id) {
-  const cfg = detectStoreConfig();
-  if (!id) return readSharedDoctors();
+async function deleteSharedDoctor(id, req) {
+  const cfg = detectStoreConfig(req);
+  if (!id) return readSharedDoctors(req);
 
   if (cfg.kind === 'blob') {
-    const existingList = await readSharedDoctors();
+    const existingList = await readSharedDoctors(req);
     const filtered = existingList.filter(d => d.id !== String(id));
     return writeDoctorsToBlob(cfg, filtered);
   }
 
   await runRedisCommand(cfg, ['HDEL', REDIS_HASH_KEY, String(id)]);
-  return readSharedDoctors();
+  return readSharedDoctors(req);
 }
 
 module.exports = {

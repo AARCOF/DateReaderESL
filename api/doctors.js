@@ -14,7 +14,7 @@ const {
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
-  const cfg = getRedisConfig();
+  const cfg = getRedisConfig(req);
   if (!cfg.configured) {
     return res.status(503).json({
       ok: false,
@@ -25,7 +25,7 @@ module.exports = async function handler(req, res) {
 
   try {
     if (req.method === 'GET') {
-      const doctors = await readSharedDoctors();
+      const doctors = await readSharedDoctors(req);
       return res.status(200).json({ ok: true, sharedStore: true, doctors });
     }
 
@@ -38,13 +38,13 @@ module.exports = async function handler(req, res) {
     let updated = [];
 
     if (action === 'upsert' && body.doctor) {
-      updated = await upsertSharedDoctor(body.doctor);
+      updated = await upsertSharedDoctor(body.doctor, req);
     } else if ((action === 'sync' || action === 'batch') && Array.isArray(body.doctors)) {
-      updated = await upsertManySharedDoctors(body.doctors);
+      updated = await upsertManySharedDoctors(body.doctors, req);
     } else if (action === 'delete' && body.id) {
-      updated = await deleteSharedDoctor(body.id);
+      updated = await deleteSharedDoctor(body.id, req);
     } else {
-      updated = await readSharedDoctors();
+      updated = await readSharedDoctors(req);
     }
 
     return res.status(200).json({

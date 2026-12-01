@@ -7,13 +7,13 @@ const { getRedisConfig, readSharedDoctors } = require('./_store');
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
-  const storeCfg = getRedisConfig();
+  const storeCfg = getRedisConfig(req);
   let doctors = [];
   let storeError = null;
 
   if (storeCfg.configured) {
     try {
-      doctors = await readSharedDoctors();
+      doctors = await readSharedDoctors(req);
     } catch (err) {
       storeError = err.message || 'Error leyendo almacén';
       doctors = [];
