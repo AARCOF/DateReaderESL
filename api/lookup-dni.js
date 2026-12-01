@@ -1,12 +1,14 @@
 /**
  * Endpoint serverless para Vercel (POST /api/lookup-dni).
- * Permite consultar APIs gratuitas de DNI (Decolecta, ApiPeru, Factiliza o personalizada)
- * desde la nube sin bloqueos CORS y formateando a DOS APELLIDOS + PRIMER NOMBRE.
- * Soporta tanto un token enviado desde la interfaz como la variable de entorno privada DNI_API_TOKEN en Vercel.
+ * Consulta APIs gratuitas de DNI (Decolecta, ApiPeru, Factiliza o URL personalizada)
+ * desde la región Sudamérica (gru1), con cabeceras compatibles con WAF/Cloudflare y
+ * autodetección de proveedor si DNI_API_PROVIDER no fue especificado.
  */
 const SURNAME_CONNECTORS = new Set([
   'DE', 'DEL', 'LA', 'LAS', 'LOS', 'SAN', 'SANTA', 'MC', 'MAC', 'VAN', 'VON', 'DA', 'DI'
 ]);
+
+let cachedWorkingProvider = null;
 
 function formatDoctorShortName(fullStr) {
   const words = String(fullStr || '')
@@ -67,6 +69,99 @@ function extractFullNameFromApiJson(payload) {
   return null;
 }
 
+async function callSingleProvider(providerName, cleanDni, cleanToken, customUrl) {
+  const headers = {
+    Accept: 'application/json',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+  };
+  if (cleanToken) {
+    headers.Authorization = `Bearer ${cleanToken}`;
+  }
+
+  let response;
+  if (providerName === 'apiperu') {
+    headers['Content-Type'] = 'application/json';
+    response = await fetch('https://api.apiperu.dev/dni', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ dni: cleanDni })
+    });
+  } else if (providerName === 'factiliza') {
+    response = await fetch(`https://api.factiliza.com/pe/v1/dni/info/${cleanDni}`, {
+      method: 'GET',
+      headers
+    });
+    if (response.status === 404) {
+      response = await fetch(`https://api.factiliza.com/v1/dni/info/${cleanDni}`, {
+        method: 'GET',
+        headers
+      });
+    }
+  } else if (providerName === 'apisnet') {
+    response = await fetch(`https://api.apis.net.pe/v2/reniec/dni?numero=${cleanDni}`, {
+      method: 'GET',
+      headers
+    });
+  } else if (providerName === 'custom') {
+    const targetUrl = customUrl.replace(/\{dni\}/g, encodeURIComponent(cleanDni));
+    response = await fetch(targetUrl, { method: 'GET', headers });
+  } else {
+    // decolecta
+    response = await fetch(`https://api.decolecta.com/v1/reniec/dni?numero=${cleanDni}`, {
+      method: 'GET',
+      headers
+    });
+  }
+
+  const rawText = await response.text();
+  let data = null;
+  try {
+    data = JSON.parse(rawText);
+  } catch (_) {
+    return {
+      ok: false,
+      status: response.status || 502,
+      nonJson: true,
+      error: `El proveedor ${providerName} rechazó la conexión (HTTP ${response.status}).`
+    };
+  }
+
+  if (!response.ok) {
+    const apiMsg = (data && (data.message || data.error || data.response)) || `HTTP ${response.status}`;
+    return {
+      ok: false,
+      status: response.status,
+      error: `${apiMsg}`
+    };
+  }
+
+  if (data && data.success === false) {
+    return {
+      ok: false,
+      status: 404,
+      notFound: true,
+      error: data.message || `DNI ${cleanDni} no encontrado.`
+    };
+  }
+
+  const nombreCompleto = extractFullNameFromApiJson(data);
+  if (!nombreCompleto) {
+    return {
+      ok: false,
+      status: 404,
+      notFound: true,
+      error: `DNI ${cleanDni} sin nombre en la respuesta.`
+    };
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    dni: cleanDni,
+    nombreCompleto
+  };
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
@@ -76,7 +171,7 @@ module.exports = async function handler(req, res) {
 
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const cleanDni = String(body.dni || '').replace(/\D/g, '').trim();
-  const provider = String(body.provider || process.env.DNI_API_PROVIDER || 'decolecta');
+  const explicitProvider = process.env.DNI_API_PROVIDER || (body.provider && body.provider !== 'auto' ? body.provider : '');
   const rawToken = String(body.token || process.env.DNI_API_TOKEN || '').trim();
   const cleanToken = rawToken.replace(/^Bearer\s+/i, '').trim();
   const customUrl = String(body.customUrl || process.env.DNI_API_CUSTOM_URL || '').trim();
@@ -84,105 +179,50 @@ module.exports = async function handler(req, res) {
   if (!/^\d{8}$/.test(cleanDni)) {
     return res.status(400).json({ ok: false, status: 400, error: `El DNI "${body.dni || ''}" no tiene 8 dígitos válidos.` });
   }
-  if (!cleanToken && provider !== 'custom') {
-    return res.status(400).json({ ok: false, status: 400, error: 'Falta configurar el Token de acceso de la API.' });
+  if (!cleanToken && explicitProvider !== 'custom') {
+    return res.status(400).json({ ok: false, status: 400, error: 'Falta configurar DNI_API_TOKEN en Vercel.' });
   }
 
-  const headers = { Accept: 'application/json' };
-  if (cleanToken) {
-    headers.Authorization = `Bearer ${cleanToken}`;
-  }
-
-  let response;
-  try {
-    if (provider === 'apiperu') {
-      headers['Content-Type'] = 'application/json';
-      response = await fetch('https://api.apiperu.dev/dni', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ dni: cleanDni })
-      });
-    } else if (provider === 'factiliza') {
-      response = await fetch(`https://api.factiliza.com/pe/v1/dni/info/${cleanDni}`, {
-        method: 'GET',
-        headers
-      });
-      if (response.status === 404) {
-        response = await fetch(`https://api.factiliza.com/v1/dni/info/${cleanDni}`, {
-          method: 'GET',
-          headers
-        });
-      }
-    } else if (provider === 'custom') {
-      if (!customUrl || !customUrl.includes('{dni}')) {
-        return res.status(400).json({ ok: false, status: 400, error: 'La URL personalizada debe incluir {dni}.' });
-      }
-      const targetUrl = customUrl.replace(/\{dni\}/g, encodeURIComponent(cleanDni));
-      response = await fetch(targetUrl, { method: 'GET', headers });
+  // Orden inteligente de proveedores si no se fijó DNI_API_PROVIDER explícitamente
+  let candidates = [];
+  if (explicitProvider === 'custom') {
+    if (!customUrl || !customUrl.includes('{dni}')) {
+      return res.status(400).json({ ok: false, status: 400, error: 'La URL personalizada debe incluir {dni}.' });
+    }
+    candidates = ['custom'];
+  } else if (explicitProvider && explicitProvider !== 'decolecta') {
+    candidates = [explicitProvider];
+  } else {
+    // Probar primero el proveedor que ya funcionó o todos en orden (decolecta -> apisnet -> apiperu -> factiliza)
+    const defaults = cleanToken.startsWith('apis-token-')
+      ? ['apisnet', 'decolecta', 'apiperu', 'factiliza']
+      : ['decolecta', 'apisnet', 'apiperu', 'factiliza'];
+    if (cachedWorkingProvider && defaults.includes(cachedWorkingProvider)) {
+      candidates = [cachedWorkingProvider, ...defaults.filter(p => p !== cachedWorkingProvider)];
     } else {
-      const url = cleanToken.startsWith('apis-token-')
-        ? `https://api.apis.net.pe/v2/reniec/dni?numero=${cleanDni}`
-        : `https://api.decolecta.com/v1/reniec/dni?numero=${cleanDni}`;
-      response = await fetch(url, { method: 'GET', headers });
+      candidates = defaults;
+    }
+  }
 
-      if (response.status === 401 || response.status === 404) {
-        const fallbackUrl = url.includes('decolecta.com')
-          ? `https://api.apis.net.pe/v2/reniec/dni?numero=${cleanDni}`
-          : `https://api.decolecta.com/v1/reniec/dni?numero=${cleanDni}`;
-        const retryRes = await fetch(fallbackUrl, { method: 'GET', headers });
-        if (retryRes.ok) {
-          response = retryRes;
-        }
+  let lastResult = null;
+  for (const prov of candidates) {
+    try {
+      const result = await callSingleProvider(prov, cleanDni, cleanToken, customUrl);
+      if (result.ok) {
+        cachedWorkingProvider = prov;
+        return res.status(200).json(result);
       }
+      // Si el proveedor autentica bien y dice explícitamente "DNI no encontrado" (404 JSON válido), no gastar en otros
+      if (result.notFound) {
+        cachedWorkingProvider = prov;
+        return res.status(404).json(result);
+      }
+      lastResult = result;
+    } catch (err) {
+      lastResult = { ok: false, status: 502, error: err.message };
     }
-  } catch (err) {
-    return res.status(502).json({
-      ok: false,
-      status: 502,
-      error: `Error al conectar con el proveedor de DNI: ${err.message}`
-    });
   }
 
-  let data = null;
-  try {
-    data = await response.json();
-  } catch (_) {
-    return res.status(response.status || 502).json({
-      ok: false,
-      status: response.status || 502,
-      error: `Respuesta inválida del proveedor (HTTP ${response.status}).`
-    });
-  }
-
-  if (!response.ok) {
-    const apiMsg = (data && (data.message || data.error || data.response)) || `HTTP ${response.status}`;
-    if (response.status === 401 || response.status === 403) {
-      return res.status(response.status).json({
-        ok: false,
-        status: response.status,
-        error: `Token inválido o sin autorización (${apiMsg}).`
-      });
-    }
-    return res.status(response.status).json({
-      ok: false,
-      status: response.status,
-      error: `No se pudo obtener el DNI ${cleanDni}: ${apiMsg}`
-    });
-  }
-
-  if (data && data.success === false) {
-    return res.status(404).json({ ok: false, status: 404, error: data.message || `DNI ${cleanDni} no encontrado.` });
-  }
-
-  const nombreCompleto = extractFullNameFromApiJson(data);
-  if (!nombreCompleto) {
-    return res.status(404).json({ ok: false, status: 404, error: `DNI ${cleanDni} sin nombre en la respuesta.` });
-  }
-
-  return res.status(200).json({
-    ok: true,
-    status: 200,
-    dni: cleanDni,
-    nombreCompleto
-  });
+  const finalStatus = (lastResult && lastResult.status) || 502;
+  return res.status(finalStatus).json(lastResult || { ok: false, status: 502, error: 'No se pudo consultar el proveedor de DNI.' });
 };

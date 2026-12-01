@@ -513,7 +513,7 @@
     ignoredLines: [],
     fileName: '',
     doctors: [],
-    apiConfig: { provider: 'decolecta', token: '', customUrl: '', autoLookupOnUpload: true },
+    apiConfig: { provider: 'auto', token: '', customUrl: '', autoLookupOnUpload: true },
     ocrMismatchedDnis: new Set(),
     serverConnected: false,
     serverMode: 'none',

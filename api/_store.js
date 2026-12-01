@@ -14,21 +14,28 @@ const REDIS_HASH_KEY = 'essalud_medicos_hash_v1';
 const BLOB_DOCTORS_PATH = 'directorio/medicos.json';
 
 function detectStoreConfig() {
-  // 1. Vercel Blob nativo (BLOB_READ_WRITE_TOKEN o con prefijo personalizado)
+  // 1. Vercel Blob nativo (BLOB_READ_WRITE_TOKEN, cualquier *_READ_WRITE_TOKEN, o BLOB_STORE_ID con OIDC)
   let blobToken = process.env.BLOB_READ_WRITE_TOKEN || '';
+  let blobStoreId = process.env.BLOB_STORE_ID || '';
+
   if (!blobToken) {
     for (const key of Object.keys(process.env)) {
-      if (key.endsWith('_READ_WRITE_TOKEN') && String(process.env[key] || '').startsWith('vercel_blob_rw_')) {
+      if (key.endsWith('READ_WRITE_TOKEN') && process.env[key]) {
         blobToken = process.env[key];
         break;
       }
+      if (!blobStoreId && key.endsWith('STORE_ID') && String(process.env[key] || '').startsWith('store_')) {
+        blobStoreId = process.env[key];
+      }
     }
   }
-  if (blobToken && String(blobToken).trim()) {
+
+  if ((blobToken && String(blobToken).trim()) || (blobStoreId && process.env.VERCEL_OIDC_TOKEN)) {
     return {
       configured: true,
       kind: 'blob',
-      token: String(blobToken).trim()
+      token: blobToken ? String(blobToken).trim() : undefined,
+      storeId: blobStoreId ? String(blobStoreId).trim() : undefined
     };
   }
 
@@ -124,7 +131,7 @@ async function streamToString(readableStream) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function readDoctorsFromBlob(token) {
+async function readDoctorsFromBlob(cfg) {
   const { get } = require('@vercel/blob');
   const modes = cachedBlobAccessMode
     ? [cachedBlobAccessMode, cachedBlobAccessMode === 'private' ? 'public' : 'private']
@@ -132,11 +139,14 @@ async function readDoctorsFromBlob(token) {
 
   for (const mode of modes) {
     try {
-      const res = await get(BLOB_DOCTORS_PATH, {
+      const opts = {
         access: mode,
-        useCache: false,
-        token
-      });
+        useCache: false
+      };
+      if (cfg.token) opts.token = cfg.token;
+      if (cfg.storeId) opts.storeId = cfg.storeId;
+
+      const res = await get(BLOB_DOCTORS_PATH, opts);
       cachedBlobAccessMode = mode;
       if (!res || !res.stream) return [];
       const rawText = await streamToString(res.stream);
@@ -145,17 +155,15 @@ async function readDoctorsFromBlob(token) {
       return parsed.map(sanitizeDoctorEntry).filter(Boolean);
     } catch (err) {
       const msg = String((err && err.message) || '');
-      // Si el archivo aún no existe (404 / NotFound), devolver lista vacía
       if (/not\s*found|404/i.test(msg) || (err && err.name === 'BlobNotFoundError')) {
         return [];
       }
-      // Si falló por modo de acceso (private vs public), probar el siguiente modo
     }
   }
   return [];
 }
 
-async function writeDoctorsToBlob(token, doctorsArray) {
+async function writeDoctorsToBlob(cfg, doctorsArray) {
   const { put } = require('@vercel/blob');
   const cleanList = doctorsArray.map(sanitizeDoctorEntry).filter(Boolean);
   const body = JSON.stringify(cleanList, null, 2);
@@ -167,14 +175,17 @@ async function writeDoctorsToBlob(token, doctorsArray) {
   let lastErr = null;
   for (const mode of modes) {
     try {
-      await put(BLOB_DOCTORS_PATH, body, {
+      const opts = {
         access: mode,
         addRandomSuffix: false,
         allowOverwrite: true,
         contentType: 'application/json',
-        cacheControlMaxAge: 0,
-        token
-      });
+        cacheControlMaxAge: 0
+      };
+      if (cfg.token) opts.token = cfg.token;
+      if (cfg.storeId) opts.storeId = cfg.storeId;
+
+      await put(BLOB_DOCTORS_PATH, body, opts);
       cachedBlobAccessMode = mode;
       return cleanList;
     } catch (err) {
@@ -318,7 +329,7 @@ async function readSharedDoctors() {
   if (!cfg.configured) return [];
 
   if (cfg.kind === 'blob') {
-    const docs = await readDoctorsFromBlob(cfg.token);
+    const docs = await readDoctorsFromBlob(cfg);
     docs.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     return docs;
   }
@@ -381,7 +392,7 @@ async function upsertSharedDoctor(rawDoc) {
   const { list, finalDoc } = mergeSingleIntoArray(existingList, incoming);
 
   if (cfg.kind === 'blob') {
-    const saved = await writeDoctorsToBlob(cfg.token, list);
+    const saved = await writeDoctorsToBlob(cfg, list);
     saved.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     return saved;
   }
@@ -408,7 +419,7 @@ async function upsertManySharedDoctors(docsArray) {
   }
 
   if (cfg.kind === 'blob') {
-    const saved = await writeDoctorsToBlob(cfg.token, currentList);
+    const saved = await writeDoctorsToBlob(cfg, currentList);
     saved.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     return saved;
   }
@@ -426,7 +437,7 @@ async function deleteSharedDoctor(id) {
   if (cfg.kind === 'blob') {
     const existingList = await readSharedDoctors();
     const filtered = existingList.filter(d => d.id !== String(id));
-    return writeDoctorsToBlob(cfg.token, filtered);
+    return writeDoctorsToBlob(cfg, filtered);
   }
 
   await runRedisCommand(cfg, ['HDEL', REDIS_HASH_KEY, String(id)]);
