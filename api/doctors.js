@@ -1,15 +1,14 @@
 /**
  * Endpoint serverless para Vercel (GET / POST /api/doctors).
- * Sincroniza únicamente el Directorio de Médicos entre distintas computadoras usando Upstash Redis / Vercel KV.
- * NUNCA recibe ni almacena archivos TXT ni nombres/datos de pacientes.
+ * Almacena de manera global y atómica los médicos para todos los usuarios/computadoras,
+ * sin usar localStorage y sin guardar jamás archivos TXT ni nombres de pacientes.
  */
 const {
   getRedisConfig,
-  sanitizeDoctorEntry,
-  sanitizeDoctorsArray,
   readSharedDoctors,
-  writeSharedDoctors,
-  mergeDoctorsIntoList
+  upsertSharedDoctor,
+  upsertManySharedDoctors,
+  deleteSharedDoctor
 } = require('./_store');
 
 module.exports = async function handler(req, res) {
@@ -17,10 +16,10 @@ module.exports = async function handler(req, res) {
 
   const cfg = getRedisConfig();
   if (!cfg.configured) {
-    return res.status(200).json({
+    return res.status(503).json({
       ok: false,
       sharedStore: false,
-      error: 'Conecta Upstash Redis en la pestaña Storage de Vercel para compartir médicos entre PCs.'
+      error: 'Falta conectar una base Redis gratuita en la pestaña Storage de Vercel para guardar los médicos globalmente.'
     });
   }
 
@@ -35,28 +34,17 @@ module.exports = async function handler(req, res) {
     }
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const action = String(body.action || 'replace');
-    const current = await readSharedDoctors();
-
-    let updated = current;
+    const action = String(body.action || 'upsert');
+    let updated = [];
 
     if (action === 'upsert' && body.doctor) {
-      const cleanDoc = sanitizeDoctorEntry(body.doctor);
-      if (cleanDoc) {
-        updated = mergeDoctorsIntoList(current, [cleanDoc]);
-        await writeSharedDoctors(updated);
-      }
-    } else if (action === 'sync' && Array.isArray(body.doctors)) {
-      // Fusiona médicos locales hacia la nube sin borrar los que otras PCs hayan guardado
-      updated = mergeDoctorsIntoList(current, body.doctors);
-      if (updated.length !== current.length || JSON.stringify(updated) !== JSON.stringify(current)) {
-        await writeSharedDoctors(updated);
-      }
+      updated = await upsertSharedDoctor(body.doctor);
+    } else if ((action === 'sync' || action === 'batch') && Array.isArray(body.doctors)) {
+      updated = await upsertManySharedDoctors(body.doctors);
     } else if (action === 'delete' && body.id) {
-      updated = current.filter(d => d.id !== String(body.id));
-      await writeSharedDoctors(updated);
-    } else if (Array.isArray(body.doctors)) {
-      updated = await writeSharedDoctors(sanitizeDoctorsArray(body.doctors));
+      updated = await deleteSharedDoctor(body.id);
+    } else {
+      updated = await readSharedDoctors();
     }
 
     return res.status(200).json({
@@ -69,7 +57,7 @@ module.exports = async function handler(req, res) {
     return res.status(500).json({
       ok: false,
       sharedStore: true,
-      error: err.message || 'Error al sincronizar el directorio de médicos.'
+      error: err.message || 'Error al guardar en la base de datos compartida.'
     });
   }
 };

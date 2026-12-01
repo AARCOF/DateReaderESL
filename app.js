@@ -6,7 +6,8 @@
 (function (global) {
   'use strict';
 
-  const STORAGE_DOCTORS_KEY = 'essalud_directorio_medicos_v1';
+  const LEGACY_STORAGE_DOCTORS_KEY = 'essalud_directorio_medicos_v1';
+  const LEGACY_STORAGE_CONFIG_KEY = 'essalud_api_config_v1';
 
   // Diccionario de especialidades truncadas de EsSalud (14 caracteres) -> Nombre completo limpio
   const SERVICE_MAP = [
@@ -507,14 +508,12 @@
   // ============================================================================
   if (typeof document === 'undefined') return;
 
-  const STORAGE_API_CONFIG_KEY = 'essalud_api_config_v1';
-
   const state = {
     rawRecords: [],
     ignoredLines: [],
     fileName: '',
-    doctors: loadDoctorsFromStorage(),
-    apiConfig: loadApiConfigFromStorage(),
+    doctors: [],
+    apiConfig: { provider: 'decolecta', token: '', customUrl: '', autoLookupOnUpload: true },
     ocrMismatchedDnis: new Set(),
     serverConnected: false,
     serverMode: 'none',
@@ -530,6 +529,8 @@
     editingDoctorId: null
   };
 
+  let syncQueue = Promise.resolve();
+
   function sanitizeSavedDoctors(list) {
     if (!Array.isArray(list)) return { cleaned: [], removedCount: 0 };
     const cleaned = [];
@@ -537,7 +538,6 @@
     for (const d of list) {
       if (!d || !d.nombreCompleto) continue;
       const shortName = formatDoctorShortName(d.nombreCompleto);
-      // Purgar automáticamente registros erróneos previos donde el DNI devolvió a otra persona distinta al TXT
       if (d.patronTxt && !d.manualOverride && !areSurnamesCompatible(d.patronTxt, shortName)) {
         removedCount++;
         continue;
@@ -550,72 +550,44 @@
     return { cleaned, removedCount };
   }
 
-  function loadDoctorsFromStorage() {
+  function readAndPurgeLegacyLocalStorageOnce() {
+    let legacyDocs = [];
     try {
-      const raw = localStorage.getItem(STORAGE_DOCTORS_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      const { cleaned, removedCount } = sanitizeSavedDoctors(parsed);
-      if (removedCount > 0) {
-        localStorage.setItem(STORAGE_DOCTORS_KEY, JSON.stringify(cleaned));
+      const raw = localStorage.getItem(LEGACY_STORAGE_DOCTORS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        legacyDocs = sanitizeSavedDoctors(parsed).cleaned;
       }
-      return cleaned;
-    } catch (_) {
-      return [];
-    }
-  }
-
-  function loadApiConfigFromStorage() {
-    try {
-      const raw = localStorage.getItem(STORAGE_API_CONFIG_KEY);
-      if (!raw) {
-        return { provider: 'decolecta', token: '', customUrl: '', autoLookupOnUpload: true };
-      }
-      const parsed = JSON.parse(raw);
-      return {
-        provider: parsed.provider || 'decolecta',
-        token: parsed.token || '',
-        customUrl: parsed.customUrl || '',
-        autoLookupOnUpload: parsed.autoLookupOnUpload !== false
-      };
-    } catch (_) {
-      return { provider: 'decolecta', token: '', customUrl: '', autoLookupOnUpload: true };
-    }
-  }
-
-  function saveDoctorsLocalCacheOnly() {
-    try {
-      // Solo se guarda el directorio de médicos (jamás TXT ni pacientes)
-      const onlyDoctors = state.doctors.map(d => ({
-        id: d.id,
-        nombreCompleto: d.nombreCompleto,
-        patronTxt: d.patronTxt || '',
-        dniMedico: d.dniMedico || '',
-        manualOverride: Boolean(d.manualOverride)
-      }));
-      localStorage.setItem(STORAGE_DOCTORS_KEY, JSON.stringify(onlyDoctors));
-    } catch (_) {
-      // Ignorar errores de cuota
-    }
-  }
-
-  async function syncDoctorMutationToServer(payload) {
-    if (!state.serverConnected || !state.sharedStoreActive) return;
-    try {
-      const res = await fetch('/api/doctors', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data && data.ok && Array.isArray(data.doctors)) {
-        const { cleaned } = sanitizeSavedDoctors(data.doctors);
-        state.doctors = cleaned;
-        saveDoctorsLocalCacheOnly();
-        refreshAll();
-      }
+      localStorage.removeItem(LEGACY_STORAGE_DOCTORS_KEY);
+      localStorage.removeItem(LEGACY_STORAGE_CONFIG_KEY);
     } catch (_) {}
+    return legacyDocs;
+  }
+
+  function syncDoctorMutationToServer(payload) {
+    syncQueue = syncQueue.then(async () => {
+      if (!state.serverConnected || !state.sharedStoreActive) {
+        showToast('Conecta la base Redis en Vercel → Storage para guardar médicos globalmente.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/doctors', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.ok && Array.isArray(data.doctors)) {
+          state.doctors = sanitizeSavedDoctors(data.doctors).cleaned;
+          refreshAll();
+        } else if (data && data.error) {
+          showToast(data.error);
+        }
+      } catch (_) {
+        showToast('Error de red al guardar en la base de datos compartida.');
+      }
+    });
+    return syncQueue;
   }
 
   async function pullLatestSharedDoctors() {
@@ -625,28 +597,15 @@
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.ok && Array.isArray(data.doctors)) {
-        const { cleaned } = sanitizeSavedDoctors(data.doctors);
-        state.doctors = cleaned;
-        saveDoctorsLocalCacheOnly();
+        state.doctors = sanitizeSavedDoctors(data.doctors).cleaned;
         refreshAll();
       }
     } catch (_) {}
   }
 
-  function saveApiConfig() {
-    try {
-      localStorage.setItem(STORAGE_API_CONFIG_KEY, JSON.stringify(state.apiConfig));
-    } catch (_) {}
-    if (state.serverConnected && state.serverMode === 'local') {
-      fetch('/api/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(state.apiConfig)
-      }).catch(() => {});
-    }
-  }
-
   async function initServerConnection() {
+    const legacyDocs = readAndPurgeLegacyLocalStorageOnce();
+
     if (!location.protocol.startsWith('http')) {
       updateServerPill('none', false);
       return;
@@ -662,29 +621,21 @@
         state.hasServerToken = Boolean(data.hasServerToken);
         updateServerPill(state.serverMode, state.sharedStoreActive);
 
-        if (state.sharedStoreActive && Array.isArray(data.doctors)) {
-          const { cleaned: serverDocs } = sanitizeSavedDoctors(data.doctors);
-          const localOnly = state.doctors.filter(localDoc =>
-            !serverDocs.some(d =>
-              (localDoc.dniMedico && d.dniMedico === localDoc.dniMedico) ||
-              normalizeForCompare(d.nombreCompleto) === normalizeForCompare(localDoc.nombreCompleto)
-            )
-          );
+        if (state.sharedStoreActive) {
+          const serverDocs = Array.isArray(data.doctors) ? sanitizeSavedDoctors(data.doctors).cleaned : [];
+          state.doctors = serverDocs;
 
-          state.doctors = [...serverDocs, ...localOnly];
-          saveDoctorsLocalCacheOnly();
-
-          // Si esta computadora tenía médicos guardados localmente que aún no estaban en la nube, subirlos una vez
-          if (localOnly.length > 0) {
-            await syncDoctorMutationToServer({ action: 'sync', doctors: localOnly });
+          // Si había médicos antiguos en el navegador, migrarlos una sola vez a la base global (ya borrados de localStorage)
+          if (legacyDocs.length > 0) {
+            await syncDoctorMutationToServer({ action: 'batch', doctors: legacyDocs });
           }
         }
 
         if (data.config) {
           state.apiConfig = {
-            provider: data.config.provider || state.apiConfig.provider || 'decolecta',
-            token: data.config.token || state.apiConfig.token || '',
-            customUrl: data.config.customUrl || state.apiConfig.customUrl || '',
+            provider: data.config.provider || 'decolecta',
+            token: data.config.token || '',
+            customUrl: data.config.customUrl || '',
             autoLookupOnUpload: true
           };
         }
@@ -704,23 +655,26 @@
 
   function updateServerPill(mode, sharedStore) {
     const pill = document.getElementById('serverStatusPill');
+    const noCloudBanner = document.getElementById('noCloudStoreBanner');
+    if (noCloudBanner) {
+      noCloudBanner.classList.toggle('hidden', !(mode === 'cloud' && !sharedStore));
+    }
     if (!pill) return;
     if (mode === 'cloud' && sharedStore) {
-      pill.textContent = '● Médicos sincronizados entre PCs';
+      pill.textContent = '● Base global activa (todos los usuarios)';
       pill.classList.add('connected');
-      pill.title = 'El directorio de médicos se comparte en todas las computadoras (los TXT y pacientes nunca se guardan)';
+      pill.title = 'Los médicos se guardan y actualizan para todos los usuarios en tiempo real (sin localStorage)';
     } else if (mode === 'cloud') {
-      pill.textContent = '● Nube activa (conecta Storage en Vercel para compartir médicos)';
+      pill.textContent = '⚠ Falta conectar Storage en Vercel';
       pill.classList.remove('connected');
-      pill.title = 'Agrega Upstash Redis en la pestaña Storage de Vercel para compartir la lista de médicos entre PCs';
+      pill.title = 'Conecta Redis o Upstash Redis en la pestaña Storage de Vercel';
     } else if (mode === 'local') {
       pill.textContent = '● Servidor local activo (medicos.json)';
       pill.classList.add('connected');
-      pill.title = 'Conectado a server.js: guardando médicos en medicos.json';
+      pill.title = 'Guardando médicos en medicos.json';
     } else {
-      pill.textContent = 'Modo navegador local';
+      pill.textContent = 'Sin conexión a servidor';
       pill.classList.remove('connected');
-      pill.title = 'Médicos guardados únicamente en este navegador';
     }
   }
 
@@ -868,7 +822,7 @@
       if (res && res.ok && res.nombreCompleto) {
         // Verificar que los apellidos coincidan con el TXT (protege contra errores de OCR en los dígitos del DNI)
         if (areSurnamesCompatible(item.medicoRaw, res.nombreCompleto)) {
-          upsertDoctor({
+          await upsertDoctor({
             id: null,
             nombreCompleto: res.nombreCompleto,
             patronTxt: item.medicoRaw,
@@ -1009,12 +963,11 @@
       }
     }
 
-    saveDoctorsLocalCacheOnly();
     refreshAll();
     if (targetDoc) {
-      syncDoctorMutationToServer({ action: 'upsert', doctor: targetDoc });
+      return syncDoctorMutationToServer({ action: 'upsert', doctor: targetDoc }).then(() => true);
     }
-    return true;
+    return Promise.resolve(true);
   }
 
   function deleteDoctor(id) {
@@ -1022,10 +975,9 @@
     if (state.editingDoctorId === id) {
       resetDoctorForm();
     }
-    saveDoctorsLocalCacheOnly();
     refreshAll();
     syncDoctorMutationToServer({ action: 'delete', id });
-    showToast('Médico eliminado del directorio.');
+    showToast('Médico eliminado del directorio global.');
   }
 
   async function loadTxtIntoApp(text, sourceLabel, options = {}) {

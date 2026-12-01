@@ -86,6 +86,13 @@
         </div>
       </div>
 
+      <!-- Aviso si aún no se conectó la base de datos global en Vercel Storage -->
+      <div id="noCloudStoreBanner" class="alert-banner hidden" style="border-left-color: #dc2626; background: #fef2f2; border-color: #fecaca;">
+        <div class="alert-banner-text" style="color: #7f1d1d;">
+          <strong>Base de datos compartida aún no conectada en Vercel:</strong> Para que los médicos se guarden para todas las computadoras (sin <code>localStorage</code>), entra a tu proyecto en <strong>Vercel → pestaña Storage → Create Database → elige Upstash Redis o Redis (Free) → Connect</strong> y haz <strong>Redeploy</strong>.
+        </div>
+      </div>
+
       <!-- Barra de progreso cuando consulta DNIs automáticamente -->
       <div id="autoLookupBanner" class="progress-banner hidden">
         <div class="progress-top">
@@ -217,9 +224,9 @@
           </div>
 
           <div class="panel-card">
-            <h3>Respaldo de tu lista de médicos</h3>
+            <h3>Respaldo de la lista de médicos</h3>
             <p class="panel-subtitle">
-              Los médicos quedan guardados automáticamente en este navegador. También puedes exportar o importar tu lista en un archivo <code>.json</code> para usarla en otra PC.
+              Los médicos se guardan globalmente en la base de datos compartida para todas las computadoras. También puedes descargar o importar un respaldo en archivo <code>.json</code>.
             </p>
             <input type="file" id="fileImportDoctorsJson" accept=".json,application/json" hidden />
             <div style="display: flex; gap: 0.55rem; flex-wrap: wrap;">

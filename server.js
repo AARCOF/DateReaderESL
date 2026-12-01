@@ -298,7 +298,7 @@ const server = http.createServer(async (req, res) => {
           if (idx !== -1) updated[idx] = { ...updated[idx], ...doc };
           else updated.unshift(doc);
         }
-      } else if (action === 'sync' && Array.isArray(parsed.doctors)) {
+      } else if ((action === 'sync' || action === 'batch') && Array.isArray(parsed.doctors)) {
         for (const item of parsed.doctors) {
           const doc = cleanDoc(item);
           if (!doc) continue;
