@@ -280,6 +280,8 @@ const server = http.createServer(async (req, res) => {
           nombreCompleto: formatDoctorShortName(d.nombreCompleto),
           patronTxt: String(d.patronTxt || '').replace(/\s+/g, ' ').trim().toUpperCase(),
           dniMedico: String(d.dniMedico || '').replace(/\D/g, '').trim(),
+          servicio: String(d.servicio || '').replace(/\s+/g, ' ').trim().toUpperCase(),
+          sede: String(d.sede || '').replace(/\s+/g, ' ').trim().toUpperCase(),
           manualOverride: Boolean(d.manualOverride)
         };
       }
@@ -289,14 +291,27 @@ const server = http.createServer(async (req, res) => {
       if (action === 'upsert' && parsed.doctor) {
         const doc = cleanDoc(parsed.doctor);
         if (doc) {
-          const idx = updated.findIndex(x =>
-            x.id === doc.id ||
-            (doc.patronTxt && x.patronTxt === doc.patronTxt) ||
-            x.nombreCompleto === doc.nombreCompleto ||
-            (doc.dniMedico && x.dniMedico === doc.dniMedico)
-          );
-          if (idx !== -1) updated[idx] = { ...updated[idx], ...doc };
-          else updated.unshift(doc);
+          let idx = updated.findIndex(x => x.id === doc.id);
+          const isExplicit = idx !== -1;
+          if (idx === -1) {
+            idx = updated.findIndex(x => {
+              const servicesDiffer = Boolean(doc.servicio && x.servicio && doc.servicio !== x.servicio);
+              if (servicesDiffer) return Boolean(doc.dniMedico && x.dniMedico === doc.dniMedico && x.nombreCompleto === doc.nombreCompleto);
+              return (doc.patronTxt && x.patronTxt === doc.patronTxt) || x.nombreCompleto === doc.nombreCompleto || (doc.dniMedico && x.dniMedico === doc.dniMedico);
+            });
+          }
+          if (idx !== -1) {
+            const prevSedes = [updated[idx].sede, doc.sede].filter(Boolean).join(' / ');
+            const uniqSedes = Array.from(new Set(prevSedes.split('/').map(s => s.trim()).filter(Boolean))).join(' / ');
+            updated[idx] = {
+              ...updated[idx],
+              ...doc,
+              servicio: isExplicit ? doc.servicio : (doc.servicio || updated[idx].servicio || ''),
+              sede: uniqSedes
+            };
+          } else {
+            updated.unshift(doc);
+          }
         }
       } else if ((action === 'sync' || action === 'batch') && Array.isArray(parsed.doctors)) {
         for (const item of parsed.doctors) {

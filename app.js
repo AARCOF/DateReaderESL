@@ -11,25 +11,44 @@
 
   // Diccionario de especialidades truncadas de EsSalud (14 caracteres) -> Nombre completo limpio
   const SERVICE_MAP = [
-    [/^MEDICINA\s+GENE\w*$/i, 'MEDICINA GENERAL'],
-    [/^MEDICINA\s+INTER\w*$/i, 'MEDICINA INTERNA'],
-    [/^MEDICINA\s+FAMI\w*$/i, 'MEDICINA FAMILIAR'],
-    [/^(?:MEDICINA\s+FISI|MED\.?\s*FISICA)\w*.*$/i, 'MEDICINA FISICA Y REHABILITACION'],
-    [/^CIRUGIA\s+GENER\w*$/i, 'CIRUGIA GENERAL'],
-    [/^CIRUGIA\s+PEDIA\w*$/i, 'CIRUGIA PEDIATRICA'],
-    [/^CIRUGIA\s+CABEZ\w*$/i, 'CIRUGIA DE CABEZA Y CUELLO'],
-    [/^CIRUGIA\s+TORAC\w*$/i, 'CIRUGIA DE TORAX Y CARDIOVASCULAR'],
-    [/^CIRUGIA\s+PLAST\w*$/i, 'CIRUGIA PLASTICA'],
-    [/^(?:ORTOPED\.?\s*Y\s*TRA\w*|ORTOPEDIA\s*Y\s*T\w*)$/i, 'ORTOPEDIA Y TRAUMATOLOGIA'],
-    [/^(?:GINECOL\.?\s*Y\s*OBS\w*|GINECO\s*OBSTET\w*|GINECOLOGIA\s*Y\w*)$/i, 'GINECOLOGIA Y OBSTETRICIA'],
-    [/^OTORRINOLARIN\w*$/i, 'OTORRINOLARINGOLOGIA'],
-    [/^ODONTOESTOMAT\w*$/i, 'ODONTOLOGIA'],
-    [/^GASTROENTEROL\w*$/i, 'GASTROENTEROLOGIA'],
-    [/^ENDOCRINOLOGI\w*$/i, 'ENDOCRINOLOGIA'],
-    [/^ANESTESIOLOGI\w*$/i, 'ANESTESIOLOGIA'],
-    [/^ONCOLOGIA\s+MED\w*$/i, 'ONCOLOGIA MEDICA'],
-    [/^TERAPIA\s+FISIC\w*$/i, 'TERAPIA FISICA'],
-    [/^TRABAJO\s+SOCIA\w*$/i, 'TRABAJO SOCIAL']
+    [/^(?:MED[I1L]C[I1L]NA\s+C[O0]MPL|MED[.,]?\s*C[O0]MPL)[.\w\s]*$/i, 'MEDICINA COMPLEMENTARIA'],
+    [/^MEDICINA\s+GENE[.\w\s]*$/i, 'MEDICINA GENERAL'],
+    [/^MEDICINA\s+INTER[.\w\s]*$/i, 'MEDICINA INTERNA'],
+    [/^MEDICINA\s+FAMI[.\w\s]*$/i, 'MEDICINA FAMILIAR'],
+    [/^(?:MEDICINA\s+FISI|MED\.?\s*FISICA)[.\w\s]*$/i, 'MEDICINA FISICA Y REHABILITACION'],
+    [/^END[O0]CR[I1L]N[.\w\s]*$/i, 'ENDOCRINOLOGIA'],
+    [/^GASTR[O0]ENT[.\w\s]*$/i, 'GASTROENTEROLOGIA'],
+    [/^UR[O0]L[O0]G[I1L]?A?\s+PED[.\w\s]*$/i, 'UROLOGIA PEDIATRICA'],
+    [/^UR[O0]L[O0]G[.\w\s]*$/i, 'UROLOGIA GENERAL'],
+    [/^CIRUGIA\s+GENER[.\w\s]*$/i, 'CIRUGIA GENERAL'],
+    [/^CIRUGIA\s+PEDIA[.\w\s]*$/i, 'CIRUGIA PEDIATRICA'],
+    [/^CIRUGIA\s+CABEZ[.\w\s]*$/i, 'CIRUGIA DE CABEZA Y CUELLO'],
+    [/^CIRUGIA\s+TORAC[.\w\s]*$/i, 'CIRUGIA DE TORAX Y CARDIOVASCULAR'],
+    [/^CIRUGIA\s+PLAST[.\w\s]*$/i, 'CIRUGIA PLASTICA'],
+    [/^(?:ORTOPED\.?\s*Y\s*TRA[.\w\s]*|ORTOPEDIA\s*Y\s*T[.\w\s]*)$/i, 'ORTOPEDIA Y TRAUMATOLOGIA'],
+    [/^(?:GINECOL\.?\s*Y\s*OBS[.\w\s]*|GINECO\s*OBSTET[.\w\s]*|GINECOLOGIA\s*Y[.\w\s]*)$/i, 'GINECOLOGIA Y OBSTETRICIA'],
+    [/^OTORRINOLARIN[.\w\s]*$/i, 'OTORRINOLARINGOLOGIA'],
+    [/^ODONTOESTOMAT[.\w\s]*$/i, 'ODONTOLOGIA'],
+    [/^ODONTOLOG[.\w\s]*$/i, 'ODONTOLOGIA'],
+    [/^ANESTESIOLOG[.\w\s]*$/i, 'ANESTESIOLOGIA'],
+    [/^ONCOLOGIA\s+MED[.\w\s]*$/i, 'ONCOLOGIA MEDICA'],
+    [/^TERAPIA\s+FISIC[.\w\s]*$/i, 'TERAPIA FISICA'],
+    [/^TRABAJO\s+SOCIA[.\w\s]*$/i, 'TRABAJO SOCIAL'],
+    [/^CARDIOLOG[.\w\s]*$/i, 'CARDIOLOGIA'],
+    [/^DERMATOLOG[.\w\s]*$/i, 'DERMATOLOGIA'],
+    [/^OFTALMOLOG[.\w\s]*$/i, 'OFTALMOLOGIA'],
+    [/^NEUROCIRUG[.\w\s]*$/i, 'NEUROCIRUGIA'],
+    [/^NEUROLOG[.\w\s]*$/i, 'NEUROLOGIA'],
+    [/^NEUMOLOG[.\w\s]*$/i, 'NEUMOLOGIA'],
+    [/^NEFROLOG[.\w\s]*$/i, 'NEFROLOGIA'],
+    [/^REUMATOLOG[.\w\s]*$/i, 'REUMATOLOGIA'],
+    [/^PSIQUIATR[.\w\s]*$/i, 'PSIQUIATRIA'],
+    [/^PSICOLOG[.\w\s]*$/i, 'PSICOLOGIA'],
+    [/^PEDIATR[.\w\s]*$/i, 'PEDIATRIA'],
+    [/^GERIATR[.\w\s]*$/i, 'GERIATRIA'],
+    [/^HEMATOLOG[.\w\s]*$/i, 'HEMATOLOGIA'],
+    [/^INFECTOLOG[.\w\s]*$/i, 'INFECTOLOGIA'],
+    [/^NUTRIC[.\w\s]*$/i, 'NUTRICION']
   ];
 
   const SURNAME_CONNECTORS = new Set([
@@ -174,9 +193,9 @@
   }
 
   function cleanServiceName(rawServiceActivity) {
-    // 1. Quitar sufijos de actividad de EsSalud (incluso si están pegados sin espacio ej: OTORRINOLARINGATEN.MED.AMBUL.)
+    // 1. Quitar sufijos de actividad de EsSalud (incluso pegados sin espacio o con variaciones de puntuación)
     let cleaned = String(rawServiceActivity || '')
-      .replace(/\s*(?:ATEN?\.?\s*(?:MED|PED|NO\s*MED|ODONT|URG)[.\w\s]*|PROC\.[.\w\s]*|TELECONSULTA|TELEMONITOREO)\s*$/i, '')
+      .replace(/\s*(?:ATE[N.,\s]*(?:MED|PED|NO\s*MED|ODONT|URG|ESP|QUIR|COMP|CAM|ENF|PSIC|NUT|OBST|FIS|AMB)[.,\w\s]*|AT[.,]\s*MED[.,\w\s]*|PROC(?:ED)?[.,\w\s]*|TELECONSULTA\w*|TELEMONITOREO\w*|CONS[.,]\s*EXT[.,\w\s]*)\s*$/i, '')
       .replace(/\s+/g, ' ')
       .trim()
       .toUpperCase();
@@ -352,34 +371,27 @@
     return { records, ignoredLines };
   }
 
-  /**
-   * Busca la mejor coincidencia en el directorio de médicos para un registro del TXT.
-   * Prioridades:
-   * 1. Coincidencia exacta por DNI del médico (si el médico registrado tiene DNI).
-   * 2. Coincidencia exacta o de prefijo con el texto/alias TXT registrado (patronTxt).
-   * 3. El nombre completo registrado empieza exactamente con el nombre recortado del TXT.
-   * 4. Todas las palabras del nombre recortado del TXT son prefijo en orden de las palabras del nombre completo.
-   */
-  function matchDoctor(medicoRaw, dniMedico, doctorsList) {
-    if (!doctorsList || doctorsList.length === 0) return null;
-
-    const rawNorm = normalizeForCompare(medicoRaw);
-    const cleanDni = String(dniMedico || '').trim();
-
-    // 1. Por DNI del médico (verificando siempre que los apellidos sean compatibles para evitar errores de OCR en DNI)
-    if (cleanDni) {
-      const byDni = doctorsList.find(d =>
-        d.dniMedico &&
-        String(d.dniMedico).trim() === cleanDni &&
-        (!rawNorm || d.manualOverride || areSurnamesCompatible(rawNorm, d.nombreCompleto))
-      );
-      if (byDni) return byDni;
+  function mergeSedeStrings(existingSede, incomingSede) {
+    const parts = [];
+    const seen = new Set();
+    for (const raw of [existingSede, incomingSede]) {
+      const items = String(raw || '').split('/').map(s => s.trim().toUpperCase()).filter(Boolean);
+      for (const it of items) {
+        const norm = normalizeForCompare(it);
+        if (norm && !seen.has(norm)) {
+          seen.add(norm);
+          parts.push(it);
+        }
+      }
     }
+    return parts.join(' / ');
+  }
 
-    if (!rawNorm) return null;
+  function findByNameInPool(rawNorm, pool) {
+    if (!rawNorm || pool.length === 0) return null;
 
-    // 2. Por patrón TXT explícito guardado
-    for (const doc of doctorsList) {
+    // A. Por patrón TXT explícito guardado
+    for (const doc of pool) {
       if (doc.patronTxt) {
         const patNorm = normalizeForCompare(doc.patronTxt);
         if (patNorm && (patNorm === rawNorm || rawNorm.startsWith(patNorm) || patNorm.startsWith(rawNorm))) {
@@ -388,10 +400,9 @@
       }
     }
 
-    // 3. El nombre completo empieza por el texto truncado del TXT (ej. "PEREZ GOMEZ JUAN".startsWith("PEREZ GOMEZ JU"))
-    // o el TXT traía parte de un 2° nombre ("PEREZ GOMEZ ANA MA" empieza por "PEREZ GOMEZ ANA ")
+    // B. El nombre completo empieza por el texto truncado del TXT
     if (rawNorm.length >= 5) {
-      const prefixMatches = doctorsList.filter(doc => {
+      const prefixMatches = pool.filter(doc => {
         const fullNorm = normalizeForCompare(formatDoctorShortName(doc.nombreCompleto));
         const hasThreeWords = fullNorm.split(' ').length >= 3;
         return (
@@ -405,10 +416,10 @@
       }
     }
 
-    // 4. Coincidencia palabra por palabra en orden (útil si hubo tilde/Ñ o recorte en apellido compuesto)
+    // C. Coincidencia palabra por palabra en orden
     const rawTokens = rawNorm.split(' ').filter(Boolean);
     if (rawTokens.length >= 2) {
-      for (const doc of doctorsList) {
+      for (const doc of pool) {
         const fullTokens = normalizeForCompare(doc.nombreCompleto).split(' ').filter(Boolean);
         if (fullTokens.length >= rawTokens.length) {
           const allMatch = rawTokens.every((tok, idx) => fullTokens[idx].startsWith(tok));
@@ -420,9 +431,69 @@
     return null;
   }
 
+  /**
+   * Busca la mejor coincidencia en el directorio de médicos para un registro del TXT,
+   * comparando también el Servicio para distinguir médicos con el mismo apellido en distintos servicios.
+   * Soporta firma (medicoRaw, dniMedico, doctorsList) o (medicoRaw, dniMedico, servicioLimpio, doctorsList).
+   */
+  function matchDoctor(medicoRaw, dniMedico, servicioOrList, maybeList) {
+    const servicioLimpio = Array.isArray(servicioOrList) ? '' : String(servicioOrList || '');
+    const doctorsList = Array.isArray(servicioOrList) ? servicioOrList : maybeList;
+
+    if (!doctorsList || doctorsList.length === 0) return null;
+
+    const rawNorm = normalizeForCompare(medicoRaw);
+    const cleanDni = String(dniMedico || '').trim();
+    const srvNorm = normalizeForCompare(servicioLimpio);
+
+    const sameServicePool = srvNorm
+      ? doctorsList.filter(d => d.servicio && normalizeForCompare(d.servicio) === srvNorm)
+      : doctorsList;
+    const emptyServicePool = srvNorm
+      ? doctorsList.filter(d => !d.servicio || !String(d.servicio).trim())
+      : [];
+
+    // 1. Por DNI del médico con apellidos compatibles (priorizando mismo servicio)
+    if (cleanDni) {
+      const dniCandidates = doctorsList.filter(d =>
+        d.dniMedico &&
+        String(d.dniMedico).trim() === cleanDni &&
+        (!rawNorm || d.manualOverride || areSurnamesCompatible(rawNorm, d.nombreCompleto))
+      );
+
+      if (dniCandidates.length > 0) {
+        if (srvNorm) {
+          const exactSrvDni = dniCandidates.find(d => d.servicio && normalizeForCompare(d.servicio) === srvNorm);
+          if (exactSrvDni) return exactSrvDni;
+          const emptySrvDni = dniCandidates.find(d => !d.servicio || !String(d.servicio).trim());
+          if (emptySrvDni) return emptySrvDni;
+
+          // Si otro médico registrado para este servicio específico coincide por nombre, darle prioridad
+          const bySameServiceName = findByNameInPool(rawNorm, sameServicePool);
+          if (bySameServiceName) return bySameServiceName;
+        }
+        return dniCandidates[0];
+      }
+    }
+
+    if (!rawNorm) return null;
+
+    // 2. Coincidencia por nombre / patrón dentro del MISMO servicio
+    const matchInSameService = findByNameInPool(rawNorm, sameServicePool);
+    if (matchInSameService) return matchInSameService;
+
+    // 3. Respaldo solo para médicos antiguos que aún no tenían servicio registrado
+    // (Nunca cruza un médico que ya tenga registrado OTRO servicio distinto)
+    if (srvNorm) {
+      return findByNameInPool(rawNorm, emptyServicePool);
+    }
+
+    return null;
+  }
+
   function applyDoctorMatches(records, doctorsList) {
     for (const rec of records) {
-      const matched = matchDoctor(rec.medicoRaw, rec.dniMedico, doctorsList);
+      const matched = matchDoctor(rec.medicoRaw, rec.dniMedico, rec.servicioLimpio, doctorsList);
       if (matched) {
         rec.medicoResuelto = formatDoctorShortName(matched.nombreCompleto);
         rec.medicoCompletado = true;
@@ -526,6 +597,7 @@
     estadoFilter: 'all',
     sortMode: 'original',
     doctorSearchQuery: '',
+    doctorSedeFilter: 'all',
     editingDoctorId: null
   };
 
@@ -826,7 +898,9 @@
             id: null,
             nombreCompleto: res.nombreCompleto,
             patronTxt: item.medicoRaw,
-            dniMedico: item.dniMedico
+            dniMedico: item.dniMedico,
+            servicio: item.servicio || '',
+            sede: item.sede || ''
           });
           resolvedCount++;
         } else {
@@ -912,14 +986,14 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
   }
 
-  function upsertDoctor({ id, nombreCompleto, patronTxt, dniMedico, manualOverride }) {
+  function upsertDoctor({ id, nombreCompleto, patronTxt, dniMedico, servicio, sede, manualOverride }) {
     const fullClean = formatDoctorShortName(nombreCompleto);
     const patClean = String(patronTxt || '').replace(/\s+/g, ' ').trim().toUpperCase();
-    let dniClean = String(dniMedico || '').replace(/\D/g, '').trim();
+    const dniClean = String(dniMedico || '').replace(/\D/g, '').trim();
+    const srvClean = String(servicio || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    const sedeClean = mergeSedeStrings('', sede || '');
 
-    // Si es un guardado manual y el DNI venía errado del TXT, pero el usuario escribió el apellido real,
-    // no atar a un DNI ajeno si fuera a causar conflicto, o marcar manualOverride para respetar el nombre elegido
-    if (!fullClean) return false;
+    if (!fullClean) return Promise.resolve(false);
 
     let targetDoc = null;
 
@@ -931,23 +1005,36 @@
           nombreCompleto: fullClean,
           patronTxt: patClean,
           dniMedico: dniClean,
+          servicio: srvClean,
+          sede: mergeSedeStrings(state.doctors[idx].sede, sedeClean),
           manualOverride: Boolean(manualOverride)
         };
         targetDoc = state.doctors[idx];
       }
     } else {
-      // Evitar duplicados si ya existe el mismo patrón TXT o mismo nombre (o mismo DNI compatible)
-      const existingIdx = state.doctors.findIndex(d =>
-        (patClean && d.patronTxt && normalizeForCompare(d.patronTxt) === normalizeForCompare(patClean)) ||
-        normalizeForCompare(d.nombreCompleto) === normalizeForCompare(fullClean) ||
-        (dniClean && d.dniMedico === dniClean && areSurnamesCompatible(d.nombreCompleto, fullClean))
-      );
+      // Respetar diferencias de servicio cuando dos médicos apellidan igual en distintos servicios
+      const existingIdx = state.doctors.findIndex(d => {
+        const servicesDiffer = Boolean(
+          srvClean && d.servicio && normalizeForCompare(srvClean) !== normalizeForCompare(d.servicio)
+        );
+        const sameDni = Boolean(dniClean && d.dniMedico === dniClean && areSurnamesCompatible(d.nombreCompleto, fullClean));
+        const sameFull = normalizeForCompare(d.nombreCompleto) === normalizeForCompare(fullClean);
+        const samePat = Boolean(patClean && d.patronTxt && normalizeForCompare(d.patronTxt) === normalizeForCompare(patClean));
+
+        if (servicesDiffer) {
+          return sameDni && sameFull;
+        }
+        return samePat || sameFull || sameDni;
+      });
+
       if (existingIdx !== -1) {
         state.doctors[existingIdx] = {
           ...state.doctors[existingIdx],
           nombreCompleto: fullClean,
           patronTxt: patClean || state.doctors[existingIdx].patronTxt,
           dniMedico: dniClean || state.doctors[existingIdx].dniMedico,
+          servicio: srvClean || state.doctors[existingIdx].servicio || '',
+          sede: mergeSedeStrings(state.doctors[existingIdx].sede, sedeClean),
           manualOverride: Boolean(manualOverride || state.doctors[existingIdx].manualOverride)
         };
         targetDoc = state.doctors[existingIdx];
@@ -957,6 +1044,8 @@
           nombreCompleto: fullClean,
           patronTxt: patClean,
           dniMedico: dniClean,
+          servicio: srvClean,
+          sede: sedeClean,
           manualOverride: Boolean(manualOverride)
         };
         state.doctors.unshift(targetDoc);
@@ -968,6 +1057,44 @@
       return syncDoctorMutationToServer({ action: 'upsert', doctor: targetDoc }).then(() => true);
     }
     return Promise.resolve(true);
+  }
+
+  /**
+   * Llena automáticamente el hospital (sede) y el servicio faltante de los médicos guardados
+   * según los datos reales del TXT cargado, sincronizando el cambio a la base global.
+   */
+  function enrichDoctorsFromLoadedRecords() {
+    if (state.rawRecords.length === 0 || state.doctors.length === 0) return;
+
+    const modifiedDocs = [];
+
+    for (const rec of state.rawRecords) {
+      if (!rec.matchedDoctorId) continue;
+      const doc = state.doctors.find(d => d.id === rec.matchedDoctorId);
+      if (!doc) continue;
+
+      let changed = false;
+      if (rec.lugarNorm) {
+        const mergedSede = mergeSedeStrings(doc.sede, rec.lugarNorm);
+        if (mergedSede !== (doc.sede || '')) {
+          doc.sede = mergedSede;
+          changed = true;
+        }
+      }
+      if (!doc.servicio && rec.servicioLimpio) {
+        doc.servicio = rec.servicioLimpio;
+        changed = true;
+      }
+
+      if (changed && !modifiedDocs.some(m => m.id === doc.id)) {
+        modifiedDocs.push({ ...doc });
+      }
+    }
+
+    if (modifiedDocs.length > 0) {
+      renderDoctorsDirectory();
+      syncDoctorMutationToServer({ action: 'batch', doctors: modifiedDocs });
+    }
   }
 
   function deleteDoctor(id) {
@@ -992,6 +1119,7 @@
     state.ignoredLines = ignoredLines;
     state.fileName = sourceLabel || 'citas.txt';
     refreshAll();
+    enrichDoctorsFromLoadedRecords();
     if (records.length > 0) {
       showToast(`Se cargaron ${records.length} citas temporalmente (no se almacenan).`);
       if (!options.skipAutoLookup && state.apiConfig.autoLookupOnUpload && hasConfiguredApi()) {
@@ -1050,7 +1178,7 @@
     const map = new Map();
     for (const rec of state.rawRecords) {
       if (!rec.medicoCompletado) {
-        const key = rec.dniMedico || rec.medicoRaw;
+        const key = `${rec.dniMedico || ''}|${rec.medicoRaw}|${rec.servicioLimpio}`;
         if (!map.has(key)) {
           map.set(key, {
             key,
@@ -1060,6 +1188,9 @@
             sede: rec.lugarNorm,
             count: 0
           });
+        } else {
+          const entry = map.get(key);
+          entry.sede = mergeSedeStrings(entry.sede, rec.lugarNorm);
         }
         map.get(key).count += 1;
       }
@@ -1128,7 +1259,7 @@
 
       return `<tr>
         <td>
-          <button type="button" class="doctor-cell-btn" data-quick-doc-raw="${escapeHtml(rec.medicoRaw)}" data-quick-doc-dni="${escapeHtml(rec.dniMedico)}" data-quick-doc-id="${escapeHtml(rec.matchedDoctorId || '')}">
+          <button type="button" class="doctor-cell-btn" data-quick-doc-raw="${escapeHtml(rec.medicoRaw)}" data-quick-doc-dni="${escapeHtml(rec.dniMedico)}" data-quick-doc-srv="${escapeHtml(rec.servicioLimpio)}" data-quick-doc-sede="${escapeHtml(rec.lugarNorm)}" data-quick-doc-id="${escapeHtml(rec.matchedDoctorId || '')}">
             <strong>${escapeHtml(rec.medicoResuelto)}</strong>
             ${tagHtml}
           </button>
@@ -1210,6 +1341,40 @@
     }
   }
 
+  function renderSedePillsHtml(sedeStr) {
+    const clean = String(sedeStr || '').trim();
+    if (!clean) {
+      return `<span class="sede-pill sede-pill-empty">Se llenará con el TXT</span>`;
+    }
+    return clean.split('/').map(part => {
+      const p = part.trim();
+      if (!p) return '';
+      if (/ABANCAY/i.test(p)) {
+        return `<span class="sede-pill sede-pill-abancay">${escapeHtml(p)}</span>`;
+      }
+      if (/ANDAHUAYLAS/i.test(p)) {
+        return `<span class="sede-pill sede-pill-andahuaylas">${escapeHtml(p)}</span>`;
+      }
+      return `<span class="sede-pill sede-pill-otros">${escapeHtml(p)}</span>`;
+    }).join(' ');
+  }
+
+  function matchesDoctorSedeFilter(doc, filterVal) {
+    if (!filterVal || filterVal === 'all') return true;
+    const sede = String(doc.sede || '').trim().toUpperCase();
+    if (filterVal === 'empty') return !sede;
+    if (!sede) return false;
+    if (filterVal === 'abancay') return /ABANCAY/i.test(sede);
+    if (filterVal === 'andahuaylas') return /ANDAHUAYLAS/i.test(sede);
+    if (filterVal === 'otros') {
+      return sede.split('/').some(part => {
+        const p = part.trim();
+        return p && !/ABANCAY/i.test(p) && !/ANDAHUAYLAS/i.test(p);
+      });
+    }
+    return true;
+  }
+
   function renderDoctorsDirectory() {
     // 1. Médicos detectados sin registrar en el TXT actual
     const unmatched = getUnmatchedDoctorsInTxt();
@@ -1227,13 +1392,15 @@
         <div class="detected-row">
           <div class="detected-meta">
             <strong>${escapeHtml(item.medicoRaw)}</strong>
-            <span>DNI: ${escapeHtml(item.dniMedico)} · ${escapeHtml(item.servicio)} (${item.count})</span>
+            <span>${escapeHtml(item.servicio)} · ${escapeHtml(item.sede)} (${item.count}) · DNI: ${escapeHtml(item.dniMedico)}</span>
           </div>
           <input
             type="text"
             class="input detected-fullname-input"
             data-raw="${escapeHtml(item.medicoRaw)}"
             data-dni="${escapeHtml(item.dniMedico)}"
+            data-srv="${escapeHtml(item.servicio)}"
+            data-sede="${escapeHtml(item.sede)}"
             value="${escapeHtml(item.medicoRaw)}"
             placeholder="Escribe el nombre completo aquí..."
           />
@@ -1242,47 +1409,69 @@
             class="btn btn-primary btn-sm btn-save-single-detected"
             data-raw="${escapeHtml(item.medicoRaw)}"
             data-dni="${escapeHtml(item.dniMedico)}"
+            data-srv="${escapeHtml(item.servicio)}"
+            data-sede="${escapeHtml(item.sede)}"
           >Guardar</button>
         </div>
       `).join('');
     }
 
-    // 2. Tabla de médicos registrados
+    // 2. Tabla de médicos registrados (con buscador de nombre/servicio/DNI + filtro por hospital)
     const q = normalizeForCompare(state.doctorSearchQuery);
     const filteredDocs = state.doctors.filter(d => {
+      if (!matchesDoctorSedeFilter(d, state.doctorSedeFilter)) return false;
       if (!q) return true;
-      return normalizeForCompare(`${d.nombreCompleto} ${d.patronTxt || ''} ${d.dniMedico || ''}`).includes(q);
+      return normalizeForCompare(
+        `${d.nombreCompleto} ${d.servicio || ''} ${d.sede || ''} ${d.patronTxt || ''} ${d.dniMedico || ''}`
+      ).includes(q);
     });
+
+    const countBadge = document.getElementById('doctorsFilteredCount');
+    if (countBadge) {
+      countBadge.textContent = filteredDocs.length === state.doctors.length
+        ? `${state.doctors.length} ${state.doctors.length === 1 ? 'médico' : 'médicos'}`
+        : `Mostrando ${filteredDocs.length} de ${state.doctors.length}`;
+    }
 
     const tbody = document.getElementById('doctorsTableBody');
     if (filteredDocs.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding: 1.8rem; color: var(--text-muted);">
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 1.8rem; color: var(--text-muted);">
         ${state.doctors.length === 0
-          ? 'Aún no hay médicos guardados. Regístralos en el formulario de la izquierda o desde los detectados del TXT.'
-          : 'No se encontraron médicos con esa búsqueda.'}
+          ? 'Aún no hay médicos guardados. Regístralos en el formulario de la izquierda o al cargar un TXT.'
+          : 'No se encontraron médicos con ese nombre o filtro de hospital.'}
       </td></tr>`;
       return;
     }
 
-    tbody.innerHTML = filteredDocs.map(doc => `
-      <tr>
-        <td><strong>${escapeHtml(doc.nombreCompleto)}</strong></td>
-        <td class="col-mono">${escapeHtml(doc.patronTxt || 'Automático por prefijo')}</td>
-        <td class="col-mono">${escapeHtml(doc.dniMedico || '-')}</td>
-        <td style="white-space: nowrap; text-align: right;">
-          <button type="button" class="btn btn-outline btn-sm" data-edit-doc="${escapeHtml(doc.id)}">Editar</button>
-          <button type="button" class="btn btn-danger-ghost btn-sm" data-del-doc="${escapeHtml(doc.id)}">Eliminar</button>
-        </td>
-      </tr>
-    `).join('');
+    tbody.innerHTML = filteredDocs.map(doc => {
+      const metaParts = [];
+      if (doc.patronTxt) metaParts.push(doc.patronTxt);
+      if (doc.dniMedico) metaParts.push(`DNI: ${doc.dniMedico}`);
+      const metaText = metaParts.length > 0 ? metaParts.join(' · ') : 'Prefijo automático';
+
+      return `
+        <tr>
+          <td><strong>${escapeHtml(doc.nombreCompleto)}</strong></td>
+          <td>${doc.servicio ? escapeHtml(doc.servicio) : '<span style="color: var(--text-light); font-size: 0.78rem;">Sin servicio</span>'}</td>
+          <td>${renderSedePillsHtml(doc.sede)}</td>
+          <td class="col-mono" style="font-size: 0.76rem; color: var(--text-muted);">${escapeHtml(metaText)}</td>
+          <td style="white-space: nowrap; text-align: right;">
+            <button type="button" class="btn btn-outline btn-sm" data-edit-doc="${escapeHtml(doc.id)}">Editar</button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" data-del-doc="${escapeHtml(doc.id)}">Eliminar</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
   }
 
   function resetDoctorForm() {
     state.editingDoctorId = null;
-    document.getElementById('docFormTitle').textContent = 'Registrar Médico';
+    document.getElementById('docFormTitle').textContent = 'Registrar Médico Manualmente';
     document.getElementById('inputDocFull').value = '';
+    document.getElementById('inputDocService').value = '';
     document.getElementById('inputDocPattern').value = '';
     document.getElementById('inputDocDni').value = '';
+    document.getElementById('editDocSedeInfo').style.display = 'none';
     document.getElementById('btnSubmitDoc').textContent = 'Guardar Médico';
     document.getElementById('btnCancelEditDoc').style.display = 'none';
   }
@@ -1291,21 +1480,33 @@
     state.editingDoctorId = doc.id;
     document.getElementById('docFormTitle').textContent = 'Editar Médico Guardado';
     document.getElementById('inputDocFull').value = doc.nombreCompleto || '';
+    document.getElementById('inputDocService').value = doc.servicio || '';
     document.getElementById('inputDocPattern').value = doc.patronTxt || '';
     document.getElementById('inputDocDni').value = doc.dniMedico || '';
+    const sedeBox = document.getElementById('editDocSedeInfo');
+    const sedeVal = document.getElementById('editDocSedeValue');
+    if (sedeBox && sedeVal) {
+      sedeBox.style.display = 'block';
+      sedeVal.innerHTML = renderSedePillsHtml(doc.sede);
+    }
     document.getElementById('btnSubmitDoc').textContent = 'Actualizar Médico';
     document.getElementById('btnCancelEditDoc').style.display = 'inline-flex';
     document.getElementById('inputDocFull').focus();
   }
 
-  function openQuickDoctorModal(rawName, dniMedico, existingDocId) {
+  function openQuickDoctorModal(rawName, dniMedico, servicioLimpio, lugarNorm, existingDocId) {
     const modal = document.getElementById('quickDocModal');
-    const existing = existingDocId ? state.doctors.find(d => d.id === existingDocId) : matchDoctor(rawName, dniMedico, state.doctors);
+    const existing = existingDocId
+      ? state.doctors.find(d => d.id === existingDocId)
+      : matchDoctor(rawName, dniMedico, servicioLimpio, state.doctors);
 
     document.getElementById('quickDocId').value = existing ? existing.id : '';
-    document.getElementById('quickDocRawInfo').textContent = `${rawName} (DNI médico: ${dniMedico || 'N/D'})`;
+    document.getElementById('quickDocSede').value = lugarNorm || (existing ? existing.sede : '') || '';
+    document.getElementById('quickDocRawInfo').textContent =
+      `${rawName} · ${servicioLimpio || 'SIN SERVICIO'} · ${lugarNorm || ''} (DNI: ${dniMedico || 'N/D'})`;
     document.getElementById('quickDocPattern').value = existing ? (existing.patronTxt || rawName) : rawName;
     document.getElementById('quickDocDni').value = existing ? (existing.dniMedico || dniMedico) : dniMedico;
+    document.getElementById('quickDocService').value = (existing && existing.servicio) ? existing.servicio : (servicioLimpio || '');
     document.getElementById('quickDocFull').value = existing ? existing.nombreCompleto : rawName;
 
     modal.classList.remove('hidden');
@@ -1510,6 +1711,8 @@
       openQuickDoctorModal(
         btn.dataset.quickDocRaw,
         btn.dataset.quickDocDni,
+        btn.dataset.quickDocSrv,
+        btn.dataset.quickDocSede,
         btn.dataset.quickDocId
       );
     });
@@ -1523,34 +1726,41 @@
       const pat = document.getElementById('quickDocPattern').value;
       const rawDni = document.getElementById('quickDocDni').value.trim();
       const safeDni = state.ocrMismatchedDnis.has(`${rawDni}|${pat}`) ? '' : rawDni;
-      const ok = upsertDoctor({
+      upsertDoctor({
         id: document.getElementById('quickDocId').value || null,
         nombreCompleto: document.getElementById('quickDocFull').value,
+        servicio: document.getElementById('quickDocService').value,
+        sede: document.getElementById('quickDocSede').value,
         patronTxt: pat,
         dniMedico: safeDni,
         manualOverride: true
+      }).then(ok => {
+        if (ok) {
+          enrichDoctorsFromLoadedRecords();
+          quickModal.classList.add('hidden');
+          showToast('Médico guardado y actualizado en todas sus citas.');
+        }
       });
-      if (ok) {
-        quickModal.classList.add('hidden');
-        showToast('Nombre del médico guardado y actualizado en todas sus citas.');
-      }
     });
 
     // Formulario CRUD Directorio de Médicos
     document.getElementById('doctorForm').addEventListener('submit', e => {
       e.preventDefault();
       const isEditing = Boolean(state.editingDoctorId);
-      const ok = upsertDoctor({
+      upsertDoctor({
         id: state.editingDoctorId,
         nombreCompleto: document.getElementById('inputDocFull').value,
+        servicio: document.getElementById('inputDocService').value,
         patronTxt: document.getElementById('inputDocPattern').value,
         dniMedico: document.getElementById('inputDocDni').value,
         manualOverride: true
+      }).then(ok => {
+        if (ok) {
+          enrichDoctorsFromLoadedRecords();
+          resetDoctorForm();
+          showToast(isEditing ? 'Médico actualizado correctamente.' : 'Médico registrado en el directorio.');
+        }
       });
-      if (ok) {
-        resetDoctorForm();
-        showToast(isEditing ? 'Médico actualizado correctamente.' : 'Médico registrado en el directorio.');
-      }
     });
 
     document.getElementById('btnCancelEditDoc').addEventListener('click', resetDoctorForm);
@@ -1559,6 +1769,14 @@
       state.doctorSearchQuery = e.target.value;
       renderDoctorsDirectory();
     });
+
+    const docSedeSel = document.getElementById('doctorSedeFilter');
+    if (docSedeSel) {
+      docSedeSel.addEventListener('change', e => {
+        state.doctorSedeFilter = e.target.value;
+        renderDoctorsDirectory();
+      });
+    }
 
     // Guardar médicos detectados en el TXT (individual y masivo)
     document.getElementById('detectedDoctorsList').addEventListener('click', e => {
@@ -1571,11 +1789,13 @@
       upsertDoctor({
         id: null,
         nombreCompleto: input.value,
+        servicio: btn.dataset.srv || '',
+        sede: btn.dataset.sede || '',
         patronTxt: btn.dataset.raw,
         dniMedico: safeDni,
         manualOverride: true
       });
-      showToast('Médico guardado y aplicado.');
+      showToast('Médico guardado con su servicio y hospital.');
     });
 
     document.getElementById('btnSaveAllDetected').addEventListener('click', () => {
@@ -1585,11 +1805,12 @@
         const val = input.value.replace(/\s+/g, ' ').trim().toUpperCase();
         const raw = input.dataset.raw;
         const safeDni = state.ocrMismatchedDnis.has(`${input.dataset.dni}|${raw}`) ? '' : input.dataset.dni;
-        // Guardar aquellos donde el usuario haya editado/completado el nombre
         if (val && val !== raw) {
           upsertDoctor({
             id: null,
             nombreCompleto: val,
+            servicio: input.dataset.srv || '',
+            sede: input.dataset.sede || '',
             patronTxt: raw,
             dniMedico: safeDni,
             manualOverride: true
@@ -1655,6 +1876,8 @@
               upsertDoctor({
                 id: null,
                 nombreCompleto: item.nombreCompleto,
+                servicio: item.servicio || '',
+                sede: item.sede || '',
                 patronTxt: item.patronTxt || '',
                 dniMedico: item.dniMedico || ''
               });

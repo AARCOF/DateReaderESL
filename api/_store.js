@@ -104,6 +104,22 @@ function normalizeStr(str) {
     .trim();
 }
 
+function mergeSedeStrings(existingSede, incomingSede) {
+  const parts = [];
+  const seen = new Set();
+  for (const raw of [existingSede, incomingSede]) {
+    const items = String(raw || '').split('/').map(s => s.trim().toUpperCase()).filter(Boolean);
+    for (const it of items) {
+      const norm = normalizeStr(it);
+      if (norm && !seen.has(norm)) {
+        seen.add(norm);
+        parts.push(it);
+      }
+    }
+  }
+  return parts.join(' / ');
+}
+
 function sanitizeDoctorEntry(d) {
   if (!d || typeof d !== 'object') return null;
   const nombreCompleto = String(d.nombreCompleto || '').replace(/\s+/g, ' ').trim().toUpperCase();
@@ -113,6 +129,8 @@ function sanitizeDoctorEntry(d) {
     nombreCompleto,
     patronTxt: String(d.patronTxt || '').replace(/\s+/g, ' ').trim().toUpperCase(),
     dniMedico: String(d.dniMedico || '').replace(/\D/g, '').trim(),
+    servicio: String(d.servicio || '').replace(/\s+/g, ' ').trim().toUpperCase(),
+    sede: mergeSedeStrings('', d.sede || ''),
     manualOverride: Boolean(d.manualOverride),
     updatedAt: Number(d.updatedAt) || Date.now()
   };
@@ -364,19 +382,40 @@ async function readSharedDoctors(req) {
 
 function mergeSingleIntoArray(existingList, incoming) {
   const list = [...existingList];
-  const idx = list.findIndex(d =>
-    d.id === incoming.id ||
-    (incoming.patronTxt && d.patronTxt && normalizeStr(d.patronTxt) === normalizeStr(incoming.patronTxt)) ||
-    normalizeStr(d.nombreCompleto) === normalizeStr(incoming.nombreCompleto) ||
-    (incoming.dniMedico && d.dniMedico === incoming.dniMedico)
-  );
+
+  // 1. Si coincide por ID explícito (edición directa en la interfaz), permitir actualizar cualquier campo incluido servicio
+  let idx = list.findIndex(d => d.id === incoming.id);
+
+  // 2. Si es inserción/autocompletado sin ID existente, respetar diferencias de servicio para médicos con igual apellido
+  if (idx === -1) {
+    idx = list.findIndex(d => {
+      const sameDni = Boolean(incoming.dniMedico && d.dniMedico && d.dniMedico === incoming.dniMedico);
+      const sameFull = normalizeStr(d.nombreCompleto) === normalizeStr(incoming.nombreCompleto);
+      const samePat = Boolean(incoming.patronTxt && d.patronTxt && normalizeStr(d.patronTxt) === normalizeStr(incoming.patronTxt));
+      const servicesDiffer = Boolean(
+        incoming.servicio && d.servicio && normalizeStr(incoming.servicio) !== normalizeStr(d.servicio)
+      );
+
+      // Si pertenecen a servicios distintos, solo fusionar si es exactamente la misma persona (mismo DNI y mismo nombre completo)
+      if (servicesDiffer) {
+        return sameDni && sameFull;
+      }
+      return samePat || sameFull || sameDni;
+    });
+  }
+
+  const isExplicitEdit = idx !== -1 && list[idx].id === incoming.id;
 
   const finalDoc = idx !== -1
     ? {
         id: list[idx].id,
         nombreCompleto: incoming.nombreCompleto,
-        patronTxt: incoming.patronTxt || list[idx].patronTxt,
-        dniMedico: incoming.dniMedico || list[idx].dniMedico,
+        patronTxt: isExplicitEdit ? incoming.patronTxt : (incoming.patronTxt || list[idx].patronTxt),
+        dniMedico: isExplicitEdit ? incoming.dniMedico : (incoming.dniMedico || list[idx].dniMedico),
+        servicio: isExplicitEdit
+          ? incoming.servicio
+          : (incoming.servicio || list[idx].servicio || ''),
+        sede: mergeSedeStrings(list[idx].sede, incoming.sede),
         manualOverride: Boolean(incoming.manualOverride || list[idx].manualOverride),
         updatedAt: Date.now()
       }

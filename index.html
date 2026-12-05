@@ -207,6 +207,17 @@
                 <small>Solo los dos apellidos y el primer nombre (ej: PEREZ GOMEZ JUAN).</small>
               </div>
               <div class="form-group">
+                <label for="inputDocService">Servicio al que pertenece</label>
+                <input
+                  type="text"
+                  id="inputDocService"
+                  class="input"
+                  list="servicesDatalist"
+                  placeholder="Ej: MEDICINA GENERAL"
+                />
+                <small>Sirve para distinguir médicos con el mismo apellido en distintos servicios.</small>
+              </div>
+              <div class="form-group">
                 <label for="inputDocPattern">Texto recortado en el TXT (opcional)</label>
                 <input
                   type="text"
@@ -215,6 +226,10 @@
                   placeholder="Ej: PEREZ GOMEZ JU"
                 />
                 <small>Si se deja vacío, coincidirá automáticamente con el inicio del nombre completo.</small>
+              </div>
+              <div id="editDocSedeInfo" class="form-group" style="display: none;">
+                <label>Hospital / Lugar detectado por TXT</label>
+                <div id="editDocSedeValue" style="font-size: 0.82rem; color: var(--text-muted); padding: 0.35rem 0;"></div>
               </div>
               <div class="form-actions">
                 <button type="submit" id="btnSubmitDoc" class="btn btn-primary">Guardar Médico</button>
@@ -252,23 +267,34 @@
           </div>
 
           <div class="panel-card">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.85rem;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.65rem;">
               <h3 style="margin: 0;">Médicos Guardados en el Directorio</h3>
+              <span id="doctorsFilteredCount" class="badge badge-neutral">0 médicos</span>
+            </div>
+            <div class="doctors-filter-bar">
               <input
                 type="search"
                 id="doctorSearchInput"
                 class="input"
-                style="min-width: 240px;"
-                placeholder="Buscar médico guardado..."
+                placeholder="🔍 Buscar médico por nombre, apellido, servicio o DNI..."
+                autocomplete="off"
               />
+              <select id="doctorSedeFilter" class="select" aria-label="Filtrar médicos por hospital">
+                <option value="all">Todos los hospitales</option>
+                <option value="abancay">H.II Abancay</option>
+                <option value="andahuaylas">H.I Andahuaylas</option>
+                <option value="otros">Otros establecimientos</option>
+                <option value="empty">Sin hospital asignado aún</option>
+              </select>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Nombre Completo (para Excel)</th>
-                    <th>Coincidencia TXT</th>
-                    <th>DNI Médico</th>
+                    <th>Nombre Completo (Excel)</th>
+                    <th>Servicio</th>
+                    <th>Lugar / Hospital (TXT)</th>
+                    <th>Coincidencia / DNI</th>
                     <th style="text-align: right;">Acciones</th>
                   </tr>
                 </thead>
@@ -293,9 +319,14 @@
       </p>
       <form id="quickDocForm">
         <input type="hidden" id="quickDocId" />
+        <input type="hidden" id="quickDocSede" />
         <div class="form-group">
           <label for="quickDocFull">Nombre completo del médico *</label>
           <input type="text" id="quickDocFull" class="input" required />
+        </div>
+        <div class="form-group">
+          <label for="quickDocService">Servicio del médico</label>
+          <input type="text" id="quickDocService" class="input" list="servicesDatalist" placeholder="Ej: MEDICINA GENERAL" />
         </div>
         <div class="form-group">
           <label for="quickDocPattern">Coincidencia TXT</label>
@@ -333,6 +364,39 @@
       </div>
     </div>
   </div>
+
+  <!-- Lista desplegable de sugerencias de servicios EsSalud -->
+  <datalist id="servicesDatalist">
+    <option value="MEDICINA GENERAL"></option>
+    <option value="MEDICINA INTERNA"></option>
+    <option value="MEDICINA COMPLEMENTARIA"></option>
+    <option value="MEDICINA FAMILIAR"></option>
+    <option value="MEDICINA FISICA Y REHABILITACION"></option>
+    <option value="ENDOCRINOLOGIA"></option>
+    <option value="GASTROENTEROLOGIA"></option>
+    <option value="UROLOGIA GENERAL"></option>
+    <option value="CIRUGIA GENERAL"></option>
+    <option value="CIRUGIA PEDIATRICA"></option>
+    <option value="ORTOPEDIA Y TRAUMATOLOGIA"></option>
+    <option value="GINECOLOGIA Y OBSTETRICIA"></option>
+    <option value="OBSTETRA"></option>
+    <option value="ODONTOLOGIA"></option>
+    <option value="OTORRINOLARINGOLOGIA"></option>
+    <option value="OFTALMOLOGIA"></option>
+    <option value="PEDIATRIA"></option>
+    <option value="PSIQUIATRIA"></option>
+    <option value="PSICOLOGIA"></option>
+    <option value="NEUROLOGIA"></option>
+    <option value="NEUROCIRUGIA"></option>
+    <option value="CARDIOLOGIA"></option>
+    <option value="DERMATOLOGIA"></option>
+    <option value="NEUMOLOGIA"></option>
+    <option value="NEFROLOGIA"></option>
+    <option value="REUMATOLOGIA"></option>
+    <option value="GERIATRIA"></option>
+    <option value="NUTRICION"></option>
+    <option value="ENFERMERIA"></option>
+  </datalist>
 
   <!-- Notificación flotante -->
   <div id="toast" class="toast hidden"></div>

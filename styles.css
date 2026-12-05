@@ -766,6 +766,52 @@ body {
   color: var(--warning);
 }
 
+.sede-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sede-pill-abancay {
+  background: var(--abancay-soft);
+  color: var(--abancay);
+  border: 1px solid #bfdbfe;
+}
+
+.sede-pill-andahuaylas {
+  background: var(--andahuaylas-soft);
+  color: var(--andahuaylas);
+  border: 1px solid #99f6e4;
+}
+
+.sede-pill-otros {
+  background: var(--otros-soft);
+  color: var(--otros);
+  border: 1px solid #c7d2fe;
+}
+
+.sede-pill-empty {
+  background: #f1f5f9;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.doctors-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.9rem;
+}
+
+.doctors-filter-bar .input {
+  flex: 1 1 260px;
+}
+
 /* Vista Directorio de Médicos */
 .api-wide-card {
   border-top: 3px solid var(--primary);
